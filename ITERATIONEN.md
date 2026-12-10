@@ -54,6 +54,7 @@ Maschinenlesbar: `runs/kennzahlen_alle_laeufe.csv` (wird nach jedem Lauf automat
 | 3 | recursive_bge-m3_k10 | 0,26 | 0,24 | 0,63 | 2,03 | 1,93 | 57 % | 101 s | verworfen (im Rauschen, Fakten-Recall −0,09) |
 | 4 | spacy_bge-m3_k10 | 0,26 | 0,25 | 0,59 | 1,99 | 1,77 | 53 % | 89 s | verworfen (Fakten-Recall −0,11) → Basis ab Runde 5: Fixed + bge-m3 |
 | 5 | + Tool vergleich | 0,32 | 0,27 | 0,65 | 2,14 | 1,97 | 60 % | 100 s | behalten (Retrieval +0,05, Prognoseverlauf +0,75) |
+| 6 | + Tool periode (Hinweis + Suchzusatz) | 0,31 | 0,28 | 0,64 | 2,21 | 2,17 | 63 % | 102 s | zurückgenommen (Fakten-Recall −0,10) |
 
 ## Runden im Detail
 
@@ -198,14 +199,39 @@ Hebel = Summe der fehlenden Judge-Punkte bis zur Note 4 über alle betroffenen F
   Vorläufig vs. final) verbessern sich deutlich, und kein Gesamtwert wird über der Schwelle schlechter.
   Die Gesamtnote bewegt sich kaum, weil das Tool nur bei 9 von 30 Fragen greift.
 
-### Runde 6: LLM-Tool `rechner` (Function Calling)
-- **Adressierte Schwachstelle:** Nach Runde 5 hat `rechner` den größten Tool-Hebel (13,5; 7 Fragen, Ø Judge 2,07).
-  Die Prüfdimension Berechnung (8 Fragen) hat einen Hebel von 14,8. In den Judge-Begründungen der Basisläufe tauchen
-  falsch gerechnete Differenzen und Prozentwerte auf, obwohl die Ausgangszahlen im Kontext stehen
-  (Fakten-Recall bei Berechnung 0,49).
-- **Hypothese:** qwen3:4b rechnet Prozent- und Wachstumswerte im Denkprozess oft falsch. Ein exakter Rechner per Function Calling
-  verbessert die Korrektheit bei Berechnung/Vergleich. Risiko: Jede Tool-Runde kostet einen weiteren Denkdurchlauf,
-  die Antwortzeit steigt.
-- **Änderung:** `config.FEATURES["rechner"] = True`. Das Modell bekommt das Tool `rechner(ausdruck)`; die Auswertung erfolgt
-  sicher per AST mit Dezimalkomma und Tausenderpunkt. Dazu kommt ein Satz im Systemprompt: „Für jede Berechnung … rufst du
-  das Tool rechner auf“. Maximal 4 Tool-Runden.
+### Runde 6: Tool `periode` (Zeitbezüge auflösen)
+- **Ursachenanalyse statt reinem Hebel:** Nach Hebel wäre `rechner` dran (13,5). Die Judge-Begründungen der Basisläufe und
+  von Runde 5 zeigen bei den Berechnungsfragen aber keinen einzigen Rechenfehler. Falsch sind die Eingangszahlen:
+  falscher Zeitraum (E07: 9M statt Geschäftsjahr), Prognose als Ist ausgegeben (K02), Segment- statt Konzernwerte (K01),
+  Einheitenfehler (M06). Ein Rechner würde daran nichts ändern. Der häufigste Fehler ist der falsche oder nicht aufgelöste
+  Zeitraum. Dazu kommt die Prüfdimension „Zeitbezug relativ“ (Fakten-Recall 0,00, Judge 1,83), deren Fragen
+  („dieses Jahr“, „im Januar“, „laufendes Jahr“) ohne Datum gar nicht auflösbar sind. Tool `periode` hat einen Hebel von 9,0,
+  wirkt aber über die Prüfdimensionen Zeitbezug, Zeitbezug relativ und Vergleich auf mehr Fragen.
+- **Hypothese:** Ein deterministischer Zeitbezug-Parser löst relative und unscharfe Angaben bezogen auf das heutige Datum auf
+  („Ende 22“ → Stichtag 31.12.2022, „Mitte 2024“ → H1 2024, „dieses Jahr“ → GJ 2026, „im Januar“ → Januar 2026,
+  Q4 = GJ − 9M) und nennt den passenden Bericht. Die Suchanfrage wird um den Zeitraum ergänzt, dem Modell gehen die
+  Auflösungen als Hinweise zu. Erwartet werden ein höherer Fakten-Recall und bessere Korrektheit bei Zeitbezug relativ und
+  Zeitbezug. Weniger Verwechslungen von Teil- und Gesamtjahr sollten auch Berechnung und Vergleich zugutekommen.
+- **Änderung:** `config.FEATURES["periode"] = True` (`tools.periode`): Suchanfrage = Originalfrage + erweiterte Frage
+  (Zeitraum-Zusatz), Reißverschluss-Mischung. Im Prompt steht ein Block „Hinweise zur Frage“. Der Systemprompt bleibt unverändert.
+  Die Auflösung „heute“ nutzt im Benchmark das Dataset-Datum (10.12.2026), im Chat das Tagesdatum.
+- **Lauf:** `runs/2026-12-10_220938_fixed_bge-m3_k10` (E10-Judge nachgeholt)
+- **Ergebnis (Runde 5 → 6):** Judge gesamt 2,14 → 2,21 (+0,07, im Rauschen) · Korrektheit 1,97 → 2,17 (+0,20, Tendenz:
+  über 1 SE, unter der Schwelle 0,30) · Vollständigkeit 1,80 → 1,93 · Context Recall 0,27 → 0,28 ·
+  **Fakten-Recall 0,46 → 0,36 (−0,10, über der Schwelle)** · Verhalten 60 % → 63 % · Ø 100 → 102 s.
+  Die Prompt-Hinweise wirken: Zeitbezug relativ +0,33 (Korrektheit +0,67, E05 1,50 → 2,50), Mehrere Teilfragen +0,33,
+  Fachjargon +0,38. Der Zeitraum-Zusatz in der Suchanfrage schadet dagegen. Die zweite, erweiterte Suchanfrage teilt sich
+  die k = 10 Plätze mit der Originalfrage und verdrängt deren Treffer auf den Rängen 7–10. Bei E01 (GB 2021 S. 346) und
+  E12 sind das genau die Chunks mit den Pflichtzahlen. Folge: Tabellenwert −0,58, Berechnung −0,53 (E12 3,50 → 1,50).
+- **Entscheidung:** zurückgenommen (Circle Back). Der Fakten-Recall sinkt über der Schwelle, der Korrektheitsgewinn bleibt
+  unter der Schwelle. Die Daten trennen aber zwei Effekte: Die Hinweise helfen, der Suchzusatz schadet.
+
+### Runde 7: Tool `periode` nur als Prompt-Hinweis (Circle Back zu Runde 6)
+- **Adressierte Schwachstelle:** wie Runde 6 (falsch oder nicht aufgelöster Zeitraum, Zeitbezug relativ). Der in Runde 6
+  gemessene Schaden kam aber vom Suchzusatz.
+- **Hypothese:** Ohne Zeitraum-Zusatz in der Suche bleibt das Retrieval identisch zu Runde 5 (Fakten-Recall ≈ 0,46).
+  Die aufgelösten Zeitbezüge im Prompt behalten den Korrektheitsgewinn aus Runde 6 (Ziel: Korrektheit ≥ +0,2 gegenüber Runde 5,
+  keine Kennzahl über der Schwelle schlechter).
+- **Änderung:** gegenüber Runde 5: `FEATURES["periode"] = True` mit `PERIODE_SUCHZUSATZ = False`. Das Tool liefert nur noch
+  den Block „Hinweise zur Frage“; die Suchanfragen sind dieselben wie in Runde 5. (`vergleich` nutzte die Jahreserkennung
+  von `periode` schon vorher intern.)
