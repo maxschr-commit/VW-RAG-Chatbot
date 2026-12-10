@@ -49,6 +49,7 @@ Maschinenlesbar: `runs/kennzahlen_alle_laeufe.csv` (wird nach jedem Lauf automat
 | Runde | Lauf | Ctx Precision | Ctx Recall | Sem. Sim. | Judge gesamt | Korrektheit | Verhalten | Ø Zeit | Entscheidung |
 |---|---|---|---|---|---|---|---|---|---|
 | 1 | fixed_minilm_k10 | 0,11 | 0,06 | 0,38 | 1,73 | 1,37 | 20 % | 63 s | Baseline |
+| 2 | fixed_bge-m3_k10 | 0,26 | 0,21 | 0,63 | 2,18 | 2,03 | 60 % | 96 s | behalten |
 
 ## Runden im Detail
 
@@ -81,3 +82,13 @@ Maschinenlesbar: `runs/kennzahlen_alle_laeufe.csv` (wird nach jedem Lauf automat
   Context Recall und Precision sollten deutlich steigen, in der Folge auch Korrektheit und Vollständigkeit beim Judge.
   Am stärksten sollten Tabellenwert, Fachjargon und Berechnung profitieren, die in Runde 1 bei Recall 0 lagen.
 - **Änderung:** Embedding `minilm` → `bge-m3` (Collection `vw_fixed_1000_250_bge-m3`), sonst identisch.
+- **Lauf:** `runs/2026-12-10_175412_fixed_bge-m3_k10` (ein Judge-Aufruf, E04, scheiterte sporadisch an der CLI
+  und wurde mit `python -m eval.fill_judge` einzeln nachgeholt)
+- **Ergebnis (Runde 1 → 2):** Context Precision 0,11 → 0,26 · Recall 0,06 → 0,21 (Fakten 0,16 → 0,45) ·
+  Semantic Similarity 0,38 → 0,63 · Judge gesamt 1,73 → 2,18 (Korrektheit 1,37 → 2,03, Vollständigkeit 1,23 → 1,87) ·
+  Verhalten 20 % → 60 %. Die Antwortzeit stieg von 63 s auf 96 s: `bge-m3` läuft auf der GPU, deshalb tauscht Ollama
+  je Frage Embedding-Modell und LLM aus (Retrieval 0,3 → 5,6 s, Denkphase inkl. Neuladen 60 → 86 s).
+  Einfache Faktenfragen werden jetzt oft korrekt beantwortet (E01, E03, E12, E14, E15 mit Korrektheit 4).
+  Weiter schwach sind Folgefrage (M08), relative Zeitangaben (E05, E11, K05), Prognoseverlauf (K02, K03, K05, M05),
+  Zeitreihe/Aggregation (K01, K06) und die Rückfrage (E13). Recall 0 bei 17 von 29 Fragen: Das Retrieval bleibt der Engpass.
+- **Entscheidung:** behalten. Der Sprung liegt bei allen Kennzahlen weit über der Zufallsschwankung, siehe Zusatzlauf.
