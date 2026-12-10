@@ -1,0 +1,14 @@
+# Umgebung
+.venv/
+__pycache__/
+*.pyc
+.env
+.claude/settings.local.json
+.gradio/
+
+# VW-PDFs (140 MB, öffentlich bei VW abrufbar) – nur die Quellenliste wird versioniert
+References/*
+!References/QUELLEN.md
+
+# Vektordatenbank (800 MB, mit ingest.py neu erzeugbar)
+chroma_db/

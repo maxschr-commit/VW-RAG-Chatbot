@@ -1,0 +1,11 @@
+langchain-text-splitters
+pypdf
+cryptography          # nötig für die AES-verschlüsselten VW-PDFs
+fonttools             # korrekte Zeichen bei den VW-Hausschriften (CFF-Fonts)
+chromadb
+spacy
+gradio
+ollama
+pandas                # Evaluation: Aggregation
+openpyxl              # Evaluation: Excel-Report
+# spaCy-Modell separat:  python -m spacy download de_core_news_sm

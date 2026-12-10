@@ -1,0 +1,53 @@
+"""Zentrale Einstellungen der RAG-Pipeline (Volkswagen AG Wissenskorpus)."""
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent
+
+# Daten
+DATA_PATH = BASE_DIR / "References"       # PDFs (rekursiv, inkl. Unterordner)
+CHROMA_PATH = BASE_DIR / "chroma_db"      # persistente Vektordatenbank
+
+# Chunking (wie im Vorlesungs-Notebook: SpacyTextSplitter, 1000 / 250)
+SPACY_MODEL = "de_core_news_sm"
+CHUNK_SIZE = 1000
+CHUNK_OVERLAP = 250
+DEFAULT_STRATEGY = "spacy"
+# Chunking-Strategien mit Anzeigenamen fürs Frontend
+STRATEGIES = {
+    "spacy": "spaCy (satzbasiert)",
+    "fixed": "Fixed-Size (feste Zeichenanzahl)",
+    "recursive": "Recursive (Absätze → Sätze → Wörter)",
+}
+
+# Embedding-Modelle
+#  minilm : ChromaDB-Standard all-MiniLM-L6-v2 (englisch trainiert, Baseline aus dem Notebook)
+#  bge-m3 : mehrsprachiges Modell (u. a. Deutsch), läuft lokal über Ollama
+EMBEDDINGS = ["minilm", "bge-m3"]
+DEFAULT_EMBEDDING = "bge-m3"
+
+# Je Chunking-Strategie und Embedding eine eigene Collection, damit sich Experimente nicht vermischen
+def collection_name(strategy: str, embedding: str = DEFAULT_EMBEDDING) -> str:
+    return f"vw_{strategy}_{CHUNK_SIZE}_{CHUNK_OVERLAP}_{embedding}"
+
+# Retrieval
+N_RESULTS = 10
+
+# LLM über lokales Ollama
+OLLAMA_HOST = "http://localhost:11434"
+LLM_MODEL = "qwen3:4b"   # Thinking-Variante: Denkmodus lässt sich nicht abschalten
+# Ollama-Standard ist nur 4096 Tokens -> reicht nicht für 10 Quellen + Denkprozess + Antwort
+NUM_CTX = 16384
+# Empfohlene Sampling-Werte für Qwen3 im Denkmodus
+TEMPERATURE = 0.6
+TOP_P = 0.95
+TOP_K = 20
+
+# --- Evaluation ---
+GOLDEN_DATASET = BASE_DIR / "golden_dataset.json"
+RUNS_PATH = BASE_DIR / "runs"                     # ein Unterordner je Benchmark-Lauf
+SIMILARITY_MODEL = "paraphrase-multilingual"     # Sentence-BERT (mehrsprachig) über Ollama, nur für die Metrik
+JUDGE_CLI = "claude"                              # Claude Code CLI für LLM-as-a-Judge
+JUDGE_MODEL = "sonnet"                            # fest für alle Iterationen (Vergleichbarkeit); zählt aufs Claude-Abo
+JUDGE_TIMEOUT_S = 300
+JUDGE_WORKERS = 3                                 # parallele Judge-Aufrufe (laufen in der Cloud, keine GPU)
+OLLAMA_EMBED_MODELS = {"bge-m3": "bge-m3"}        # Embedding-Name -> Ollama-Modell (minilm läuft per ONNX auf der CPU)
