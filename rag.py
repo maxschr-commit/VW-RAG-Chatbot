@@ -79,12 +79,18 @@ def retrieve(query: str, collection_name: str, n_results: int = config.N_RESULTS
     ]
 
 
-def retrieve_multi(queries: list[str], collection_name: str, n_results: int) -> list[dict]:
-    """Mehrere Suchanfragen in einem Aufruf; Treffer im Reißverschluss gemischt, Dubletten entfernt."""
+def retrieve_multi(queries: list[str | tuple[str, dict | None]], collection_name: str, n_results: int) -> list[dict]:
+    """Mehrere Suchanfragen (optional je mit Metadatenfilter); Treffer im Reißverschluss gemischt, ohne Dubletten."""
     collection = _get_collection(collection_name)
-    res = collection.query(query_texts=queries, n_results=n_results)
-    lists = [[{"text": d, "meta": m, "distance": dist} for d, m, dist in zip(docs, metas, dists)]
-             for docs, metas, dists in zip(res["documents"], res["metadatas"], res["distances"])]
+    lists = []
+    for q in queries:
+        text, where = (q, None) if isinstance(q, str) else q
+        try:
+            res = collection.query(query_texts=[text], n_results=n_results, **({"where": where} if where else {}))
+        except Exception:                                   # z. B. Filter ohne Treffer → Teilsuche auslassen
+            continue
+        lists.append([{"text": d, "meta": m, "distance": dist}
+                      for d, m, dist in zip(res["documents"][0], res["metadatas"][0], res["distances"][0])])
     out, seen = [], set()
     for rank in range(n_results):
         for lst in lists:
@@ -239,16 +245,18 @@ def run(query: str, collection_name: str, n_results: int = config.N_RESULTS,
             hinweise += glo["definitionen"]
     vgl = None
     if f.get("vergleich"):
-        vgl = tools.vergleich(context_q, per)
+        # vergleich braucht die Jahreszahlen; ohne aktives periode-Tool parst es sie intern (ohne Prompt-Hinweise)
+        vgl = tools.vergleich(context_q, per if f.get("periode") else tools.periode(context_q, today))
         yield "tool", {"tool": "vergleich", "eingabe": context_q, "ergebnis": vgl}
 
     # 5. Retrieval
     expanded = " ".join(x for x in (context_q, (per or {}).get("suchzusatz"), (glo or {}).get("suchzusatz")) if x)
     queries = [query] if expanded == query else [context_q, expanded]
+    queries = list(dict.fromkeys(queries))
     if vgl:
-        queries += [f"{s} {(glo or {}).get('suchzusatz', '')}".strip() for s in vgl["teilsuchen"]]
+        queries += [(f"{s['suche']} {(glo or {}).get('suchzusatz', '')}".strip(), s["filter"]) for s in vgl["teilsuchen"]]
     hits = (retrieve(query, collection_name, n_results) if len(queries) == 1
-            else retrieve_multi(list(dict.fromkeys(queries)), collection_name, n_results))
+            else retrieve_multi(queries, collection_name, n_results))
     yield "hits", hits
 
     # 6. Generierung

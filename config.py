@@ -59,7 +59,7 @@ FEATURES = {
     "chatverlauf": False,  # Verlauf an das Modell + Folgefrage in die Suche
     "periode": False,      # Tool: Zeitbezüge auflösen
     "glossar": False,      # Tool: Fachbegriffe/Synonyme → Suchanfrage + Definitionen
-    "vergleich": False,    # Tool: Teilsuchen je Zeitraum / Prognoseverlauf
+    "vergleich": True,     # Tool: Teilsuchen je Zeitraum / Prognoseverlauf (Runde 5)
     "rechner": False,      # LLM-Tool: exakte Arithmetik (Function Calling)
     "rueckfrage": False,   # LLM-Tool: Rückfrage bei nicht auflösbarer Mehrdeutigkeit
 }

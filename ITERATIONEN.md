@@ -53,6 +53,7 @@ Maschinenlesbar: `runs/kennzahlen_alle_laeufe.csv` (wird nach jedem Lauf automat
 | (2W) | fixed_bge-m3_k10 (Wiederholung) | 0,27 | 0,22 | 0,64 | 2,03 | 1,90 | 50 % | 99 s | Schwankungsmessung |
 | 3 | recursive_bge-m3_k10 | 0,26 | 0,24 | 0,63 | 2,03 | 1,93 | 57 % | 101 s | verworfen (im Rauschen, Fakten-Recall −0,09) |
 | 4 | spacy_bge-m3_k10 | 0,26 | 0,25 | 0,59 | 1,99 | 1,77 | 53 % | 89 s | verworfen (Fakten-Recall −0,11) → Basis ab Runde 5: Fixed + bge-m3 |
+| 5 | + Tool vergleich | 0,32 | 0,27 | 0,65 | 2,14 | 1,97 | 60 % | 100 s | behalten (Retrieval +0,05, Prognoseverlauf +0,75) |
 
 ## Runden im Detail
 
@@ -184,3 +185,27 @@ Hebel = Summe der fehlenden Judge-Punkte bis zur Note 4 über alle betroffenen F
 - **Änderung:** `config.FEATURES["vergleich"] = True`. Das Tool (`tools.vergleich`) erkennt drei Modi
   (Prognose / Zeitraum / Quelle) und plant Teilsuchen mit ChromaDB-Filtern (`year`, `doc_type`).
   `rag.retrieve_multi` mischt Originalsuche und Teilsuchen im Reißverschluss, k bleibt 10.
+- **Lauf:** `runs/2026-12-10_211648_fixed_bge-m3_k10` (E03-Judge per `eval.fill_judge` nachgeholt)
+- **Ergebnis (Basis = Mittel Runde 2 + Wiederholung → Runde 5):** Context Precision 0,27 → 0,32 (+0,055) ·
+  Recall 0,22 → 0,27 (+0,05), beides über der Schwelle ± 0,03 · Fakten-Recall 0,45 → 0,46 · Semantic Similarity 0,63 → 0,65 ·
+  Judge gesamt 2,10 → 2,14 (+0,04, im Rauschen) · Korrektheit 1,97 → 1,97 · Belegtreue 2,37 → 2,47 · Verhalten 55 % → 60 % · Ø 98 → 100 s.
+  Das Tool löste bei 9 Fragen aus (5 × Zeitraum, 3 × Prognose, 1 × Quelle), nur bei Fragen mit Vergleichsbezug.
+  Bei diesen 9 Fragen stieg die Judge-Note im Mittel von 1,54 auf 1,89 (+0,35).
+  Je Prüfdimension: Prognoseverlauf +0,75 (2,19, K03 1,25 → 3,00, K05 1,50 → 2,25), Vorläufig vs. final +0,62,
+  Multi-Hop +0,21. Bei K02 verdrängen die gefilterten Teilsuchen allerdings Chunks mit Pflichtzahlen (Fakten-Recall 0,71 → 0,14),
+  weil die Prognosekette 4 Teilsuchen auf k = 10 Plätze verteilt.
+- **Entscheidung:** behalten. Retrieval-Precision und -Recall steigen über der Schwelle, die Zielkategorien (Prognoseverlauf,
+  Vorläufig vs. final) verbessern sich deutlich, und kein Gesamtwert wird über der Schwelle schlechter.
+  Die Gesamtnote bewegt sich kaum, weil das Tool nur bei 9 von 30 Fragen greift.
+
+### Runde 6: LLM-Tool `rechner` (Function Calling)
+- **Adressierte Schwachstelle:** Nach Runde 5 hat `rechner` den größten Tool-Hebel (13,5; 7 Fragen, Ø Judge 2,07).
+  Die Prüfdimension Berechnung (8 Fragen) hat einen Hebel von 14,8. In den Judge-Begründungen der Basisläufe tauchen
+  falsch gerechnete Differenzen und Prozentwerte auf, obwohl die Ausgangszahlen im Kontext stehen
+  (Fakten-Recall bei Berechnung 0,49).
+- **Hypothese:** qwen3:4b rechnet Prozent- und Wachstumswerte im Denkprozess oft falsch. Ein exakter Rechner per Function Calling
+  verbessert die Korrektheit bei Berechnung/Vergleich. Risiko: Jede Tool-Runde kostet einen weiteren Denkdurchlauf,
+  die Antwortzeit steigt.
+- **Änderung:** `config.FEATURES["rechner"] = True`. Das Modell bekommt das Tool `rechner(ausdruck)`; die Auswertung erfolgt
+  sicher per AST mit Dezimalkomma und Tausenderpunkt. Dazu kommt ein Satz im Systemprompt: „Für jede Berechnung … rufst du
+  das Tool rechner auf“. Maximal 4 Tool-Runden.

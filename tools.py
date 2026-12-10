@@ -34,7 +34,7 @@ def _year(tok: str) -> int:
 
 
 # Zahl 21–26 bzw. 2021–2026, nicht Teil eines Betrags (keine Ziffer/Komma/Punkt/% daneben)
-_YEAR = r"(?<![\d,.])(20(?:2[0-9])|2[0-9])(?![\d,.%]|\s?(?:%|prozent|mrd|mio|tsd|euro|€))"
+_YEAR = r"(?<![\d,.])(20(?:2[0-9])|2[0-9])(?!\d|[,.]\d|\s?(?:%|prozent|mrd|mio|tsd|euro|€))"
 
 
 def periode(query: str, today: date) -> dict | None:
@@ -188,28 +188,54 @@ def glossar(query: str) -> dict | None:
 
 # ---------------------------------------------------------------- vergleich
 
-PROGNOSE = re.compile(r"prognose|ausblick|guidance|gewinnwarnung|gesenkt|angehoben|planung|plan\b")
+PROGNOSE = re.compile(r"prognose|ausblick|guidance|gewinnwarnung|gesenkt|angehoben|planung|ursprungsprognose")
+DOKTYPEN = {"Ad-hoc-Mitteilung": r"ad-?hoc", "Zwischenbericht": r"zwischenbericht|quartalsbericht|halbjahresbericht",
+            "Geschäftsbericht": r"geschäftsbericht|\bgb\b", "Pressemitteilung": r"pressemitteilung|\bpm\b"}
+
+
+def _f(year: int | None = None, doc_type: str | None = None) -> dict | None:
+    """ChromaDB-Metadatenfilter (year = Berichtsjahr des Dokuments, doc_type = Quellentyp)."""
+    conds = ([{"year": year}] if year else []) + ([{"doc_type": doc_type}] if doc_type else [])
+    return None if not conds else conds[0] if len(conds) == 1 else {"$and": conds}
 
 
 def vergleich(query: str, per: dict | None) -> dict | None:
-    """Plant Teilsuchen: je Zeitraum eine Suche; im Modus 'Prognose' zusätzlich Prognose-Anpassungen."""
+    """Plant Teilsuchen mit Metadatenfiltern, damit jede Seite eines Vergleichs im passenden Bericht gesucht wird.
+
+    Modi:
+      Prognose – Ursprungsprognose (Geschäftsbericht Vorjahr) → Anpassungen (Ad-hoc, Zwischenberichte) → Ist (GB)
+      Zeitraum – je genanntem Jahr eine Suche in den Berichten dieses Jahres (Werte aus dem Bericht des jeweiligen Jahres)
+      Quelle   – zwei Dokumenttypen genannt (z. B. Ad-hoc vs. Zwischenbericht, vorläufig vs. final) → je Typ eine Suche
+    Rückgabe: {"modus", "teilsuchen": [{"suche", "filter"}]} oder None
+    """
     q = query.lower()
     years = sorted({p["jahr"] for p in (per or {}).get("zeitraeume", [])})
-    subs: list[str] = []
+    types = [d for d, pat in DOKTYPEN.items() if re.search(pat, q)]
+    subs: list[dict] = []
     modus = None
     if PROGNOSE.search(q):
         modus = "Prognose"
-        for y in years or [None]:
-            sfx = f" {y}" if y else ""
-            subs += [f"Prognose Ausblick Geschäftsjahr{sfx} Umsatzerlöse operative Umsatzrendite",
-                     f"Volkswagen AG aktualisiert die Prognose{sfx} Ad-hoc-Mitteilung",
-                     f"Ist-Werte Geschäftsjahr{sfx} Prognose erreicht"]
+        for y in years:
+            subs += [{"suche": f"Prognose Ausblick {y} Umsatzerlöse operative Umsatzrendite Netto-Cashflow",
+                      "filter": _f(y - 1, "Geschäftsbericht")},
+                     {"suche": f"Volkswagen AG aktualisiert Prognose {y} angepasst", "filter": _f(y, "Ad-hoc-Mitteilung")},
+                     {"suche": f"Prognose {y} Ausblick bestätigt angepasst", "filter": _f(y, "Zwischenbericht")},
+                     {"suche": f"Geschäftsjahr {y} Umsatzerlöse operative Umsatzrendite Netto-Cashflow Prognose",
+                      "filter": _f(y, "Geschäftsbericht")}]
+        if not years:
+            subs = [{"suche": f"{query} Prognose angepasst", "filter": _f(doc_type="Ad-hoc-Mitteilung")},
+                    {"suche": f"{query} Prognose Ausblick", "filter": _f(doc_type="Zwischenbericht")}]
     elif len(years) >= 2:
         modus = "Zeitraum"
-        subs = [f"{query} {y}" for y in years]
+        subs = [{"suche": f"{query} {y}", "filter": _f(y)} for y in years]
     elif years and re.search(r"vorjahr|jahr davor|jahr zuvor", q):
         modus = "Zeitraum"
-        subs = [f"{query} {years[0]}", f"{query} {years[0] - 1}"]
+        subs = [{"suche": f"{query} {y}", "filter": _f(y)} for y in (years[0], years[0] - 1)]
+    elif len(types) >= 2 or re.search(r"vorläufig|\bvs\.?\b|abweich", q) and types:
+        modus = "Quelle"
+        ts = types if len(types) >= 2 else types + [t for t in ("Geschäftsbericht", "Zwischenbericht") if t not in types][:1]
+        y = years[0] if years else None
+        subs = [{"suche": query, "filter": _f(y, t)} for t in ts]
     if not subs:
         return None
     return {"modus": modus, "teilsuchen": subs}
