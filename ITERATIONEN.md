@@ -48,6 +48,7 @@ Maschinenlesbar: `runs/kennzahlen_alle_laeufe.csv` (wird nach jedem Lauf automat
 
 | Runde | Lauf | Ctx Precision | Ctx Recall | Sem. Sim. | Judge gesamt | Korrektheit | Verhalten | Ø Zeit | Entscheidung |
 |---|---|---|---|---|---|---|---|---|---|
+| 1 | fixed_minilm_k10 | 0,11 | 0,06 | 0,38 | 1,73 | 1,37 | 20 % | 63 s | Baseline |
 
 ## Runden im Detail
 
@@ -59,3 +60,24 @@ Maschinenlesbar: `runs/kennzahlen_alle_laeufe.csv` (wird nach jedem Lauf automat
 - **Ergebnis:** Kennzahlen vorher → nachher, auffällige Prüfdimensionen
 - **Entscheidung:** behalten / zurückgenommen, Begründung
 -->
+
+### Runde 1: Baseline Fixed + MiniLM
+- **Hypothese:** Das englisch trainierte Embedding `all-MiniLM-L6-v2` findet auf den deutschen Berichten kaum die Belegseiten.
+  Erwartet werden sehr niedrige Werte für Context Precision und Recall. Damit fällt auch die Antwortqualität (Judge) gering aus.
+- **Änderung:** keine (Ausgangskonfiguration wie im Vorlesungs-Notebook, Fixed-Size 1000/250, k = 10)
+- **Lauf:** `runs/2026-12-10_171514_fixed_minilm_k10` (Judge per `--rescore` nachgeholt, weil der erste Durchlauf
+  an einem Ausgabe-Encoding-Fehler im CLI-Runner abbrach. Die Antworten sind unverändert.)
+- **Ergebnis:** Context Precision 0,11 · Recall 0,06 (Fakten 0,16) · Semantic Similarity 0,38 · Judge gesamt 1,73
+  (Korrektheit 1,37, Vollständigkeit 1,23, Belegtreue 2,30, Struktur 2,03) · Verhalten erfüllt 20 % · Ø 63 s.
+  Nur bei 3 von 29 Fragen mit Belegseiten landet überhaupt eine Belegseite in den Top 10 (E10, E11, K04).
+  Korrektheit erreicht nur bei E14 (BMW-Umsatz, Ablehnung) die Note 4: Das Modell sagt korrekt „kein Hinweis“,
+  weil es nichts Relevantes findet. In fast allen anderen Fällen lehnt es ebenfalls ab oder rät.
+  Die Semantic Similarity überschätzt die Qualität: Lange Ablehnungstexte oder allgemeine Sätze erreichen 0,6–0,8, obwohl keine Zahl stimmt.
+- **Entscheidung:** Hypothese bestätigt, die Baseline ist gesetzt. Das englische Embedding ist der Flaschenhals,
+  ohne passende Chunks kann das LLM nichts beitragen.
+
+### Runde 2: Fixed + bge-m3 (nur Embedding)
+- **Hypothese:** Das mehrsprachige Embedding `bge-m3` versteht deutsche Fachbegriffe und Abkürzungen.
+  Context Recall und Precision sollten deutlich steigen, in der Folge auch Korrektheit und Vollständigkeit beim Judge.
+  Am stärksten sollten Tabellenwert, Fachjargon und Berechnung profitieren, die in Runde 1 bei Recall 0 lagen.
+- **Änderung:** Embedding `minilm` → `bge-m3` (Collection `vw_fixed_1000_250_bge-m3`), sonst identisch.

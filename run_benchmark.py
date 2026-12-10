@@ -17,7 +17,10 @@ from eval import report, runner
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    # Ausgabe in Datei/Pipe: unter Windows sonst cp1252 -> Absturz bei ⚠️/⏹️ in Fortschrittsmeldungen
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="replace")
+    ap =argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--strategy", choices=list(config.STRATEGIES), default=config.DEFAULT_STRATEGY)
     ap.add_argument("--embedding", choices=config.EMBEDDINGS, default=config.DEFAULT_EMBEDDING)
     ap.add_argument("--k", type=int, default=config.N_RESULTS)
