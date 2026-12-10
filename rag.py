@@ -250,13 +250,28 @@ def run(query: str, collection_name: str, n_results: int = config.N_RESULTS,
         yield "tool", {"tool": "vergleich", "eingabe": context_q, "ergebnis": vgl}
 
     # 5. Retrieval
-    expanded = " ".join(x for x in (context_q, (per or {}).get("suchzusatz"), (glo or {}).get("suchzusatz")) if x)
+    # Runde 6: Zeitraum-Zusatz in der Suche verdrängte Chunks mit Pflichtzahlen → periode wirkt nur über die Prompt-Hinweise
+    per_zusatz = (per or {}).get("suchzusatz") if config.PERIODE_SUCHZUSATZ else None
+    expanded = " ".join(x for x in (context_q, per_zusatz) if x)
     queries = [query] if expanded == query else [context_q, expanded]
     queries = list(dict.fromkeys(queries))
     if vgl:
-        queries += [(f"{s['suche']} {(glo or {}).get('suchzusatz', '')}".strip(), s["filter"]) for s in vgl["teilsuchen"]]
+        queries += [(s["suche"], s["filter"]) for s in vgl["teilsuchen"]]
     hits = (retrieve(query, collection_name, n_results) if len(queries) == 1
             else retrieve_multi(queries, collection_name, n_results))
+    # glossar: Suche mit Fachbegriffen ERGÄNZT die Treffer (bis GLOSSAR_EXTRA zusätzliche Chunks), statt Plätze der
+    # Originalsuche zu belegen – Lehre aus Runde 6 (Verdrängung von Pflichtzahlen-Chunks)
+    if glo and glo.get("suchzusatz") and config.GLOSSAR_EXTRA > 0:
+        seen = {(h["meta"].get("source"), h["meta"].get("page"), h["text"][:80]) for h in hits}
+        extra = []
+        for h in retrieve(f"{context_q} {glo['suchzusatz']}", collection_name, n_results):
+            key = (h["meta"].get("source"), h["meta"].get("page"), h["text"][:80])
+            if key not in seen:
+                seen.add(key)
+                extra.append(h)
+            if len(extra) >= config.GLOSSAR_EXTRA:
+                break
+        hits = hits + extra
     yield "hits", hits
 
     # 6. Generierung

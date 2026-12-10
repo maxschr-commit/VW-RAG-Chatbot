@@ -55,6 +55,7 @@ Maschinenlesbar: `runs/kennzahlen_alle_laeufe.csv` (wird nach jedem Lauf automat
 | 4 | spacy_bge-m3_k10 | 0,26 | 0,25 | 0,59 | 1,99 | 1,77 | 53 % | 89 s | verworfen (Fakten-Recall −0,11) → Basis ab Runde 5: Fixed + bge-m3 |
 | 5 | + Tool vergleich | 0,32 | 0,27 | 0,65 | 2,14 | 1,97 | 60 % | 100 s | behalten (Retrieval +0,05, Prognoseverlauf +0,75) |
 | 6 | + Tool periode (Hinweis + Suchzusatz) | 0,31 | 0,28 | 0,64 | 2,21 | 2,17 | 63 % | 102 s | zurückgenommen (Fakten-Recall −0,10) |
+| 7 | + Tool periode (nur Hinweis) | 0,32 | 0,26 | 0,64 | 2,18 | 2,10 | 60 % | 95 s | behalten (Korrektheit-Tendenz, kein Schaden) |
 
 ## Runden im Detail
 
@@ -235,3 +236,15 @@ Hebel = Summe der fehlenden Judge-Punkte bis zur Note 4 über alle betroffenen F
 - **Änderung:** gegenüber Runde 5: `FEATURES["periode"] = True` mit `PERIODE_SUCHZUSATZ = False`. Das Tool liefert nur noch
   den Block „Hinweise zur Frage“; die Suchanfragen sind dieselben wie in Runde 5. (`vergleich` nutzte die Jahreserkennung
   von `periode` schon vorher intern.)
+- **Lauf:** `runs/2026-12-10_230212_fixed_bge-m3_k10`
+- **Ergebnis (Runde 5 → 7):** Retrieval wie erwartet unverändert (Precision 0,32, Recall 0,26, Fakten-Recall 0,46 → 0,46) ·
+  Judge gesamt 2,14 → 2,18 (+0,03) · Korrektheit 1,97 → 2,10 (+0,13) · Vollständigkeit 1,80 → 1,87 · Belegtreue 2,47 → 2,40 ·
+  Verhalten 60 % → 60 % · Ø 100 → 95 s. Je Prüfdimension: Fachjargon +0,46 (Korrektheit +0,50), Zeitbezug relativ +0,25
+  (E05 1,50 → 2,50, zum zweiten Mal nach Runde 6), Vergleich +0,17. Gefallen sind Vorläufig vs. final −0,67 und
+  Falsche Prämisse −1,25 (M07, K03), jeweils mit 2–3 Fragen. K03 lag schon in Runde 2 bei 1,25, die 3,00 aus Runde 5 war ein Ausreißer.
+  Auffällig ist M09 („Dividende fürs GJ 26“), in Runde 6 und 7 jeweils 2,75 → 1,75. Der Hinweis „Quelle Geschäftsbericht 2026“
+  verweist auf einen Bericht, der noch nicht existiert (Folgearbeit: Hinweis nur für abgeschlossene Perioden).
+- **Entscheidung:** behalten, mit schwacher Evidenz. Keine Kennzahl über der Schwelle schlechter, der Fakten-Recall-Schaden aus
+  Runde 6 ist beseitigt. Die Korrektheit steigt in zwei unabhängigen Läufen gleichgerichtet (+0,20 / +0,13, Mittel +0,17,
+  über 1 SE), die Zielkategorie Zeitbezug relativ verbessert sich beide Male. Ohne aufgelöstes Datum sind diese Fragen
+  grundsätzlich nicht beantwortbar, das Tool ist dafür die Voraussetzung.

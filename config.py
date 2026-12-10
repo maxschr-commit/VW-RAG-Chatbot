@@ -57,9 +57,13 @@ OLLAMA_EMBED_MODELS = {"bge-m3": "bge-m3"}        # Embedding-Name -> Ollama-Mod
 FEATURES = {
     "datum": False,        # heutiges Datum im Systemprompt
     "chatverlauf": False,  # Verlauf an das Modell + Folgefrage in die Suche
-    "periode": False,      # Tool: Zeitbezüge auflösen
+    "periode": True,       # Tool: Zeitbezüge auflösen (Runde 6)
     "glossar": False,      # Tool: Fachbegriffe/Synonyme → Suchanfrage + Definitionen
     "vergleich": True,     # Tool: Teilsuchen je Zeitraum / Prognoseverlauf (Runde 5)
     "rechner": False,      # LLM-Tool: exakte Arithmetik (Function Calling)
     "rueckfrage": False,   # LLM-Tool: Rückfrage bei nicht auflösbarer Mehrdeutigkeit
 }
+# periode: Zeitraum auch an die Suchanfrage anhängen? Runde 6 (ja) senkte den Fakten-Recall → ab Runde 7 nur Prompt-Hinweise
+PERIODE_SUCHZUSATZ = False
+# glossar: so viele zusätzliche Chunks aus der Fachbegriff-Suche werden an die k Treffer angehängt
+GLOSSAR_EXTRA = 3
