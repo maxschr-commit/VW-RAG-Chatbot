@@ -50,6 +50,7 @@ Maschinenlesbar: `runs/kennzahlen_alle_laeufe.csv` (wird nach jedem Lauf automat
 |---|---|---|---|---|---|---|---|---|---|
 | 1 | fixed_minilm_k10 | 0,11 | 0,06 | 0,38 | 1,73 | 1,37 | 20 % | 63 s | Baseline |
 | 2 | fixed_bge-m3_k10 | 0,26 | 0,21 | 0,63 | 2,18 | 2,03 | 60 % | 96 s | behalten |
+| (2W) | fixed_bge-m3_k10 (Wiederholung) | 0,27 | 0,22 | 0,64 | 2,03 | 1,90 | 50 % | 99 s | Schwankungsmessung |
 
 ## Runden im Detail
 
@@ -92,3 +93,34 @@ Maschinenlesbar: `runs/kennzahlen_alle_laeufe.csv` (wird nach jedem Lauf automat
   Weiter schwach sind Folgefrage (M08), relative Zeitangaben (E05, E11, K05), Prognoseverlauf (K02, K03, K05, M05),
   Zeitreihe/Aggregation (K01, K06) und die Rückfrage (E13). Recall 0 bei 17 von 29 Fragen: Das Retrieval bleibt der Engpass.
 - **Entscheidung:** behalten. Der Sprung liegt bei allen Kennzahlen weit über der Zufallsschwankung, siehe Zusatzlauf.
+
+### Zusatzlauf: Wiederholung von Runde 2 (Zufallsschwankung)
+- **Zweck:** dieselbe Konfiguration (Fixed + bge-m3, identischer Code und Prompt-Hash) ein zweites Mal messen.
+  Daraus folgt, ab welchem Unterschied eine Veränderung als echt gilt. Keine eigene Runde.
+- **Lauf:** `runs/2026-12-10_184628_fixed_bge-m3_k10` (E07-Judge per `eval.fill_judge` nachgeholt)
+- **Ergebnis (Lauf A → Wiederholung B):** Judge gesamt 2,18 → 2,03 (Δ −0,15) · Korrektheit 2,03 → 1,90 ·
+  Vollständigkeit 1,87 → 1,63 · Verhalten 60 % → 50 % · Semantic Similarity 0,63 → 0,64 · Context Recall 0,21 → 0,22 ·
+  Ø Zeit 96 → 99 s. Bei 16 von 30 Fragen ändert sich die Judge-Gesamtnote, einzelne Fragen springen um bis zu 2,5 Punkte
+  (E15: einmal richtig, einmal abgelehnt). Das Retrieval ist praktisch deterministisch (1 von 29 Fragen abweichend).
+- **Schwelle für „echte“ Veränderung:** zweifacher Standardfehler der gepaarten Differenzen je Frage (Δ B−A über 30 Fragen):
+
+  | Kennzahl | Streuung Δ je Frage (SD) | Schwelle (≈ 2 SE) |
+  |---|---|---|
+  | Judge gesamt | 0,59 | **± 0,20** |
+  | Judge Korrektheit | 0,78 | **± 0,30** |
+  | Judge Vollständigkeit | 0,68 | **± 0,25** |
+  | Verhalten erfüllt | 0,55 | **± 20 Prozentpunkte** |
+  | Semantic Similarity | 0,27 | **± 0,10** |
+  | Context Recall / Precision | 0,09 | **± 0,03** |
+  | Antwortzeit | 48 s | **± 18 s** |
+
+  Je Prüfdimension (1–9 Fragen) ist die Schwankung deutlich größer. Dimensionen werten wir daher nur als Hinweis,
+  entschieden wird über die Gesamtwerte und über Dimensionen mit mindestens 4 Fragen. Liegt Δ zwischen 1 SE und 2 SE,
+  zählt es als Tendenz. Behalten wird eine Änderung dann nur, wenn kein anderer Wert über der Schwelle schlechter wird.
+
+### Runde 3: Recursive + bge-m3 (nur Chunking)
+- **Hypothese:** Der Recursive-Splitter trennt an Absätzen und Sätzen statt mitten im Wort oder in der Tabellenzeile.
+  Kennzahl und Bezeichnung sollten dadurch häufiger im selben Chunk landen. Erwartet werden ein höherer Context Recall
+  und eine höhere Precision, vor allem bei Tabellenwert und Faktenabruf. Im Vortest (6 Fragen) lag das MRR mit 0,37 über Fixed (0,29).
+- **Änderung:** Chunking `fixed` → `recursive` (1000/250, Collection `vw_recursive_1000_250_bge-m3`), sonst identisch.
+  Ab dieser Runde bewertet der Judge jede Antwort parallel zur Generierung (nur Ablauf, Bewertung unverändert).
