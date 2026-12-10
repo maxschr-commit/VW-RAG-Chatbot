@@ -94,7 +94,10 @@ als Excel-Report plus Rohdaten herunterladen. „Läufe vergleichen“ zeigt die
   die Ladezeit steckt deshalb in der gemessenen Antwortzeit (wie im Chat auch).
 - **Ablage:** je Lauf ein Ordner `runs/<datum>_<chunking>_<embedding>_k<k>/` mit `manifest.json` (komplette Konfiguration
   inkl. Hash des Systemprompts = Iterationsdoku), `dataset_snapshot.json`, `answers.jsonl` (Antworten, Kontexte, Zeiten),
-  `scores.jsonl` (Metriken, Judge-Begründungen) und `report.xlsx`.
+  `scores.jsonl` (Metriken, Judge-Begründungen), `report.xlsx` und die Kennzahlen als CSV (`kennzahlen_*.csv`: gesamt,
+  je Schwierigkeit, Prüfdimension, Quellentyp, Tool und Frage). `runs/kennzahlen_alle_laeufe.csv` enthält eine Zeile je Lauf
+  (Iterationsreihe). CSV-Format: Semikolon, Dezimalkomma, UTF-8 mit BOM, öffnet sich direkt in deutschem Excel.
+- **Ohne Frontend:** `python run_benchmark.py --strategy fixed --embedding minilm --note "…"`, außerdem `--rescore` und `--compare`.
 - **Neu bewerten** rechnet Metriken und Judge auf gespeicherten Antworten neu, ohne erneut zu generieren
   (z. B. nach einem Abbruch oder wenn das Abo-Kontingent des Judges erschöpft war).
 - **Baseline-Eigenschaften:** Wie im Chat bekommt das Modell keinen Chatverlauf (Folgefrage M08) und kein aktuelles Datum

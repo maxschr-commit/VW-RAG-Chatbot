@@ -113,8 +113,11 @@ def show_run(run_id):
     aggs = report.aggregates(df)
     if not df.empty and not (d / "report.xlsx").exists():
         report.write_report(d)
-    files = [str(p) for p in (d / "report.xlsx", d / "answers.jsonl", d / "scores.jsonl", d / "manifest.json")
-             if p.exists()]
+    if not df.empty and not (d / "kennzahlen_gesamt.csv").exists():
+        report.write_csvs(d)                     # ältere Läufe ohne CSV nachträglich ergänzen
+    candidates = [d / "report.xlsx", *sorted(d.glob("kennzahlen_*.csv")), config.RUNS_PATH / "kennzahlen_alle_laeufe.csv",
+                  d / "answers.jsonl", d / "scores.jsonl", d / "manifest.json"]
+    files = [str(p) for p in candidates if p.exists()]
     qt = df[[c for c in QUESTION_COLS if c in df.columns]] if not df.empty else empty
     return (report.summary_markdown(d), aggs.get("Schwierigkeit", empty), aggs.get("Prüfdimensionen", empty),
             aggs.get("Quellentypen", empty), aggs.get("Erwartete Tools", empty), qt, files or None)
@@ -183,7 +186,7 @@ def build_tab(embedding_labels: dict) -> None:
             t_tools = gr.Dataframe(wrap=True)
         with gr.Tab("Je Frage"):
             t_q = gr.Dataframe(wrap=True)
-    downloads = gr.File(label="Download (Excel-Report + Rohdaten)", file_count="multiple", interactive=False)
+    downloads = gr.File(label="Download (Excel-Report, Kennzahlen als CSV, Rohdaten)", file_count="multiple", interactive=False)
 
     gr.Markdown("---\n**4 · Läufe vergleichen** (Δ = B − A, z. B. Baseline gegen neue Iteration)")
     with gr.Row():

@@ -162,6 +162,59 @@ def compare_runs(run_a: Path, run_b: Path, by: str = "Gesamt") -> pd.DataFrame:
     return m[[f"Δ {c}" for c in metric_cols]].reset_index()
 
 
+# ---------- CSV ----------
+# Semikolon + Dezimalkomma + UTF-8 mit BOM: öffnet sich in deutschem Excel direkt korrekt.
+CSV_OPTS = {"sep": ";", "decimal": ",", "encoding": "utf-8-sig", "index": False}
+CSV_FILES = {"Gesamt": "kennzahlen_gesamt.csv", "Schwierigkeit": "kennzahlen_schwierigkeit.csv",
+             "Prüfdimensionen": "kennzahlen_pruefdimensionen.csv", "Quellentypen": "kennzahlen_quellentypen.csv",
+             "Erwartete Tools": "kennzahlen_tools.csv"}
+
+
+def _flat(v):
+    return ", ".join(map(str, v)) if isinstance(v, list) else v
+
+
+def write_csvs(run_dir: Path, df: pd.DataFrame | None = None, aggs: dict | None = None) -> list[Path]:
+    """Kennzahlen eines Laufs als CSV: gesamt, je Ebene und je Frage."""
+    run_dir = Path(run_dir)
+    df = question_table(run_dir) if df is None else df
+    aggs = aggregates(df) if aggs is None else aggs
+    out = []
+    for name, fname in CSV_FILES.items():
+        if name in aggs:
+            aggs[name].to_csv(run_dir / fname, **CSV_OPTS)
+            out.append(run_dir / fname)
+    if not df.empty:
+        q = df.map(_flat).rename(columns={k: v[0] for k, v in METRICS.items()})
+        q.to_csv(run_dir / "kennzahlen_fragen.csv", **CSV_OPTS)
+        out.append(run_dir / "kennzahlen_fragen.csv")
+    return out
+
+
+def write_runs_overview(runs_path: Path) -> Path | None:
+    """Eine Zeile je Lauf mit Konfiguration und Gesamt-Kennzahlen (Iterationsreihe) -> runs/kennzahlen_alle_laeufe.csv"""
+    rows = []
+    for d in sorted(p for p in Path(runs_path).iterdir() if (p / "manifest.json").exists()):
+        man = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
+        df = question_table(d)
+        if df.empty:
+            continue
+        p = man["pipeline"]
+        row = {"lauf": man["run_id"], "gestartet": man.get("gestartet"), "status": man.get("status"),
+               "notiz": man.get("notiz", ""), "chunking": p["chunking"], "embedding": p["embedding"], "k": p["k"],
+               "llm": p["llm"], "temperature": p.get("temperature"), "system_prompt_hash": p.get("system_prompt_hash"),
+               "tools": _flat(p.get("tools", [])), "dataset_version": man["dataset"].get("version"),
+               "judge": man["evaluation"].get("judge"), "fragen": len(df)}
+        means = df.mean(numeric_only=True)
+        row.update({METRICS[c][0]: (round(means[c], 3) if c in means and pd.notna(means[c]) else None) for c in METRICS})
+        rows.append(row)
+    if not rows:
+        return None
+    out = Path(runs_path) / "kennzahlen_alle_laeufe.csv"
+    pd.DataFrame(rows).to_csv(out, **CSV_OPTS)
+    return out
+
+
 # ---------- Excel ----------
 
 def write_report(run_dir: Path, g: dict | None = None) -> Path:
@@ -171,9 +224,7 @@ def write_report(run_dir: Path, g: dict | None = None) -> Path:
     aggs = aggregates(df)
     out = run_dir / "report.xlsx"
 
-    def flat(v):
-        return ", ".join(map(str, v)) if isinstance(v, list) else v
-
+    flat = _flat
     cfg_rows = [("Lauf", man["run_id"]), ("Status", man["status"]), ("Gestartet", man["gestartet"]),
                 ("Notiz", man.get("notiz", ""))]
     cfg_rows += [(f"Dataset: {k}", v) for k, v in man["dataset"].items()]
@@ -189,6 +240,8 @@ def write_report(run_dir: Path, g: dict | None = None) -> Path:
             df.map(flat).rename(columns={k: v[0] for k, v in METRICS.items()}).to_excel(xw, sheet_name="Fragen", index=False)
         pd.DataFrame(metric_rows, columns=["Metrik", "Definition"]).to_excel(xw, sheet_name="Metriken", index=False)
         _format(xw.book)
+    write_csvs(run_dir, df, aggs)
+    write_runs_overview(run_dir.parent)
     return out
 
 
