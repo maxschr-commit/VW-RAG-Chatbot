@@ -52,6 +52,7 @@ Maschinenlesbar: `runs/kennzahlen_alle_laeufe.csv` (wird nach jedem Lauf automat
 | 2 | fixed_bge-m3_k10 | 0,26 | 0,21 | 0,63 | 2,18 | 2,03 | 60 % | 96 s | behalten |
 | (2W) | fixed_bge-m3_k10 (Wiederholung) | 0,27 | 0,22 | 0,64 | 2,03 | 1,90 | 50 % | 99 s | Schwankungsmessung |
 | 3 | recursive_bge-m3_k10 | 0,26 | 0,24 | 0,63 | 2,03 | 1,93 | 57 % | 101 s | verworfen (im Rauschen, Fakten-Recall −0,09) |
+| 4 | spacy_bge-m3_k10 | 0,26 | 0,25 | 0,59 | 1,99 | 1,77 | 53 % | 89 s | verworfen (Fakten-Recall −0,11) → Basis ab Runde 5: Fixed + bge-m3 |
 
 ## Runden im Detail
 
@@ -140,3 +141,46 @@ Maschinenlesbar: `runs/kennzahlen_alle_laeufe.csv` (wird nach jedem Lauf automat
   Erwartet wird ein höherer Context Recall und eine höhere Precision als bei Fixed und Recursive, vor allem bei Fließtext-Fragen
   (Ursachenanalyse, Ad-hoc-Inhalte). Bei Tabellenwerten ist ein Nachteil möglich, weil spaCy Tabellenzeilen schlecht als Sätze erkennt.
 - **Änderung:** Chunking `recursive` → `spacy` (1000/250, Collection `vw_spacy_1000_250_bge-m3`), sonst identisch.
+- **Lauf:** `runs/2026-12-10_203101_spacy_bge-m3_k10`
+- **Ergebnis (Runde 2 → 4):** Context Precision 0,26 → 0,26 · Recall 0,21 → 0,25 (+0,04) · Recall Fakten 0,45 → 0,35
+  (−0,11, über der Schwelle) · Semantic Similarity 0,63 → 0,59 · Judge gesamt 2,18 → 1,99 (−0,18; gegenüber dem Mittel
+  aus Runde 2 und Wiederholung −0,11) · Korrektheit 2,03 → 1,77 (−0,27, knapp unter der Schwelle) · Verhalten 60 % → 53 % · Ø 96 → 89 s.
+  Wie bei Recursive: Die exakte Belegseite wird etwas öfter getroffen, die Chunks mit den Pflichtzahlen aber seltener
+  (E01, E12, E15, K02 verlieren ihre Zahlen-Chunks). Satzbasiertes Chunking zerlegt Kennzahlentabellen, die im extrahierten
+  PDF-Text ohne Satzzeichen stehen. Das bestätigt den Verdacht aus der Hypothese.
+  Das bessere MRR im Vortest beruhte auf nur 6 Fragen und maß Seitentreffer, nicht Zahlentreffer.
+- **Entscheidung:** nicht übernommen. **Konfigurationsvergleich Runden 1–4:** Fixed + bge-m3 ist die beste Kombination
+  (höchster Fakten-Recall 0,45, höchste Judge-Note). Recursive und spaCy liegen beim Judge im Rauschen, verlieren aber
+  beim Fakten-Recall über der Schwelle. Ab Runde 5 geht es mit **Fixed + bge-m3, k = 10** weiter.
+
+### Hebelanalyse vor Runde 5 (Basis: Runde 2 + Wiederholung, Fixed + bge-m3)
+Hebel = Summe der fehlenden Judge-Punkte bis zur Note 4 über alle betroffenen Fragen (Mittel beider Läufe).
+
+| Erwartetes Tool | Fragen | Ø Judge | Fakten-Recall | Hebel |
+|---|---|---|---|---|
+| vergleich | 8 | 1,45 | 0,31 | **20,4** |
+| rechner | 7 | 1,84 | 0,41 | 15,1 |
+| periode | 4 | 1,47 | 0,00 | 10,1 |
+| glossar | 4 | 2,03 | 0,25 | 7,9 |
+| rueckfrage | 1 | 1,88 | 0,00 | 2,1 |
+
+| Prüfdimension (Top 6) | Fragen | Ø Judge | Hebel |
+|---|---|---|---|
+| Multi-Hop | 9 | 1,85 | 19,4 |
+| Berechnung | 8 | 2,05 | 15,6 |
+| Fachjargon/Abkürzung | 6 | 2,04 | 11,8 |
+| Prognoseverlauf | 4 | 1,44 | 10,3 |
+| Mehrdeutigkeit | 6 | 2,31 | 10,1 |
+| Zeitbezug relativ | 3 | 1,46 | 7,6 |
+
+### Runde 5: Tool `vergleich` (Teilsuchen je Zeitraum/Quelle mit Metadatenfilter)
+- **Adressierte Schwachstelle:** größter Hebel bei Tool `vergleich` (20,4) und Prüfdimension Multi-Hop (19,4).
+  Eine einzige Vektorsuche mit k = 10 findet bei Fragen über mehrere Zeiträume oder Dokumente meist nur eine Seite
+  des Vergleichs. Bei K01, K02, K03 und K05 fehlen Ursprungsprognose oder Ist-Wert ganz.
+- **Hypothese:** Teilsuchen je Zeitraum (Filter auf das Berichtsjahr) bzw. entlang der Prognosekette (Geschäftsbericht
+  Vorjahr → Ad-hoc/Zwischenbericht → Geschäftsbericht) bringen beide Seiten des Vergleichs in den Kontext.
+  Erwartet werden ein höherer Fakten-Recall und bessere Korrektheit/Vollständigkeit bei Vergleich, Prognoseverlauf und
+  Multi-Hop. Fragen ohne Vergleich bleiben unverändert, weil das Tool dort nicht auslöst.
+- **Änderung:** `config.FEATURES["vergleich"] = True`. Das Tool (`tools.vergleich`) erkennt drei Modi
+  (Prognose / Zeitraum / Quelle) und plant Teilsuchen mit ChromaDB-Filtern (`year`, `doc_type`).
+  `rag.retrieve_multi` mischt Originalsuche und Teilsuchen im Reißverschluss, k bleibt 10.
