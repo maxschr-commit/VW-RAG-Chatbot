@@ -161,7 +161,10 @@ def _answer_one(item: dict, collection: str, k: int, stop: threading.Event, toda
 
 # ---------- Phase 2 + 3: Bewertung ----------
 
-def _score(run_dir: Path, g: dict, cfg_judge: tuple[bool, str], stop: threading.Event):
+def _score(run_dir: Path, g: dict, cfg_judge: tuple[bool, str], stop: threading.Event,
+           early: dict | None = None):
+    """early = {"executor": ..., "futures": {id: Future}}: Judge-Aufrufe, die schon während der
+    Generierung gestartet wurden (Judge läuft in der Cloud, blockiert die GPU nicht)."""
     items = {i["id"]: i for i in g["items"]}
     answers = [a for a in _read_jsonl(run_dir / "answers.jsonl") if a["id"] in items]
     if not answers:
@@ -194,7 +197,9 @@ def _score(run_dir: Path, g: dict, cfg_judge: tuple[bool, str], stop: threading.
             by_id = {s["id"]: s for s in scores}
             done = 0
             with ThreadPoolExecutor(max_workers=config.JUDGE_WORKERS) as ex:
-                futs = {ex.submit(judge.judge_one, items[a["id"]], a, judge_model, dataset_date): a["id"]
+                pre = (early or {}).get("futures", {})
+                futs = {(pre[a["id"]] if a["id"] in pre
+                         else ex.submit(judge.judge_one, items[a["id"]], a, judge_model, dataset_date)): a["id"]
                         for a in answers}
                 for f in as_completed(futs):
                     qid = futs[f]
@@ -263,6 +268,10 @@ def run_benchmark(cfg: RunConfig, stop: threading.Event | None = None):
         yield f"Lauf {run_id} · {len(items)} Fragen · {models.status_text()}"
 
         answers = []
+        # Judge parallel zur Generierung: jede fertige Antwort geht sofort an den Judge (Cloud, keine GPU)
+        early = None
+        if cfg.use_judge and judge.available()[0]:
+            early = {"executor": ThreadPoolExecutor(max_workers=config.JUDGE_WORKERS), "futures": {}}
         today = _dataset_date(g)                               # relative Zeitangaben beziehen sich aufs Dataset-Datum
         t_start = time.time()
         for n, item in enumerate(items, 1):
@@ -278,6 +287,9 @@ def run_benchmark(cfg: RunConfig, stop: threading.Event | None = None):
             if rec.get("aborted"):
                 break
             answers.append(rec)
+            if early is not None and not rec.get("error"):
+                early["futures"][rec["id"]] = early["executor"].submit(
+                    judge.judge_one, item, rec, cfg.judge_model, g["meta"].get("erstellt", ""))
             with open(run_dir / "answers.jsonl", "a", encoding="utf-8") as f:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
             eta = (time.time() - t_start) / n * (len(items) - n)
@@ -285,13 +297,19 @@ def run_benchmark(cfg: RunConfig, stop: threading.Event | None = None):
                    + (f" ⚠️ {rec['error']}" if rec.get("error") else "") + f" · Rest ca. {eta / 60:.0f} min")
 
         if stop.is_set():
+            if early is not None:
+                early["executor"].shutdown(wait=False, cancel_futures=True)
             man["status"] = f"abgebrochen nach {len(answers)}/{len(items)} Fragen"
             _write_json(run_dir / "manifest.json", man)
             yield f"⏹️ {man['status']} – mit „Neu bewerten“ lassen sich die vorhandenen Antworten auswerten."
             yield ("FERTIG", run_dir)
             return
 
-        yield from _score(run_dir, g, (cfg.use_judge, cfg.judge_model), stop)
+        try:
+            yield from _score(run_dir, g, (cfg.use_judge, cfg.judge_model), stop, early)
+        finally:
+            if early is not None:
+                early["executor"].shutdown(wait=False, cancel_futures=True)
         man["status"] = "fertig"
         man["beendet"] = datetime.now().isoformat(timespec="seconds")
         _write_json(run_dir / "manifest.json", man)
