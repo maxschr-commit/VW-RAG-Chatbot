@@ -11,17 +11,19 @@ vor jeder Phase entlädt eval.models alle Modelle, die diese Phase nicht braucht
 run_benchmark() ist ein Generator, der Fortschrittsmeldungen liefert (fürs Frontend).
 rescore() wiederholt Phase 2 + 3 auf gespeicherten Antworten, ohne neu zu generieren.
 
-Bewusste Baseline-Eigenschaften (so wie der Chat im Frontend):
+Baseline-Eigenschaften (alle Schalter in config.FEATURES aus, so wie der Chat im Frontend):
   - kein Chatverlauf: Folgefragen erhalten nur die letzte Nachricht
   - kein Datumskontext: relative Zeitangaben („dieses Jahr“) muss das Modell selbst auflösen
+Ab Runde 5 werden Werkzeuge/Verlauf/Datum über config.FEATURES zugeschaltet; der Runner übergibt immer
+item["history"] und das Dataset-Datum, rag.run() nutzt sie nur bei aktivem Schalter.
+Die Tool-Aufrufe landen in answers.jsonl (tool_calls) und im Manifest (pipeline.tools/features).
 """
-import hashlib
 import json
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 import ollama
@@ -94,8 +96,10 @@ def _manifest(cfg: RunConfig, g: dict, collection: str, n: int) -> dict:
                      "chunk_size": config.CHUNK_SIZE, "chunk_overlap": config.CHUNK_OVERLAP,
                      "llm": config.LLM_MODEL, "num_ctx": config.NUM_CTX, "temperature": config.TEMPERATURE,
                      "top_p": config.TOP_P, "top_k": config.TOP_K,
-                     "system_prompt_hash": hashlib.sha256(rag.SYSTEM_PROMPT.encode()).hexdigest()[:10],
-                     "chatverlauf_genutzt": False, "tools": []},
+                     "system_prompt_hash": rag.prompt_hash(),
+                     "chatverlauf_genutzt": bool(config.FEATURES.get("chatverlauf")),
+                     "datum_im_prompt": bool(config.FEATURES.get("datum")),
+                     "tools": ["retrieval", *rag.active_tools()], "features": dict(config.FEATURES)},
         "evaluation": {"similarity_model": config.SIMILARITY_MODEL,
                        "judge": f"claude-cli/{cfg.judge_model}" if cfg.use_judge else None},
         "question_ids": cfg.question_ids,
@@ -103,6 +107,13 @@ def _manifest(cfg: RunConfig, g: dict, collection: str, n: int) -> dict:
 
 
 # ---------- Phase 1: Generierung ----------
+
+def _dataset_date(g: dict) -> date | None:
+    try:
+        return date.fromisoformat(str(g["meta"].get("erstellt", ""))[:10])
+    except ValueError:
+        return None
+
 
 def _warmup(embedding: str) -> None:
     """Lädt die Modelle vorab, damit die erste Frage keine Ladezeit in der Antwortzeit hat."""
@@ -112,30 +123,39 @@ def _warmup(embedding: str) -> None:
         client.embed(model=m, input=["warmup"])
 
 
-def _answer_one(item: dict, collection: str, k: int, stop: threading.Event) -> dict:
+def _answer_one(item: dict, collection: str, k: int, stop: threading.Event, today: date | None = None) -> dict:
+    """Eine Frage durch rag.run(). Verlauf (item["history"]) und Datum nutzt die Pipeline nur, wenn
+    die entsprechenden Schalter in config.FEATURES an sind."""
     t0 = time.perf_counter()
-    hits = rag.retrieve(item["question"], collection, k)
-    t_ret = time.perf_counter() - t0
+    hits, tool_calls = [], []
+    t_ret = None
     answer, thinking_chars, t_first, aborted = "", 0, None, False
-    t1 = time.perf_counter()
-    for kind, tok in rag.generate_stream(item["question"], hits):
+    t1 = t0
+    for kind, val in rag.run(item["question"], collection, k, history=item.get("history"), today=today):
         if stop.is_set():
             aborted = True
             break
-        if kind == "thinking":
-            thinking_chars += len(tok)
+        if kind == "hits":
+            hits = val
+            t_ret = time.perf_counter() - t0
+            t1 = time.perf_counter()
+        elif kind == "tool":
+            tool_calls.append(val)
+        elif kind == "thinking":
+            thinking_chars += len(val)
         else:
             if t_first is None:
                 t_first = time.perf_counter()
-            answer += tok
+            answer += val
     t_end = time.perf_counter()
+    t_ret = t_ret if t_ret is not None else t_end - t0
     t_first = t_first or t_end
     return {
         "id": item["id"], "question": item["question"], "answer": answer.strip(), "aborted": aborted,
         "hits": [{"text": h["text"], "meta": h["meta"], "distance": round(h["distance"], 4)} for h in hits],
         "timing": {"retrieval_s": round(t_ret, 2), "thinking_s": round(t_first - t1, 2),
                    "answer_s": round(t_end - t_first, 2), "total_s": round(t_end - t0, 2)},
-        "thinking_chars": thinking_chars, "tool_calls": [],
+        "thinking_chars": thinking_chars, "tool_calls": tool_calls,
     }
 
 
@@ -243,13 +263,14 @@ def run_benchmark(cfg: RunConfig, stop: threading.Event | None = None):
         yield f"Lauf {run_id} · {len(items)} Fragen · {models.status_text()}"
 
         answers = []
+        today = _dataset_date(g)                               # relative Zeitangaben beziehen sich aufs Dataset-Datum
         t_start = time.time()
         for n, item in enumerate(items, 1):
             if stop.is_set():
                 break
             yield f"Phase 1 · Frage {n}/{len(items)} · {item['id']} …"
             try:
-                rec = _answer_one(item, coll["name"], cfg.k, stop)
+                rec = _answer_one(item, coll["name"], cfg.k, stop, today)
             except Exception as e:
                 rec = {"id": item["id"], "question": item["question"], "answer": "", "aborted": False, "hits": [],
                        "timing": {"retrieval_s": None, "thinking_s": None, "answer_s": None, "total_s": None},

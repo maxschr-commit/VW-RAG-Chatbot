@@ -51,3 +51,15 @@ JUDGE_MODEL = "sonnet"                            # fest für alle Iterationen (
 JUDGE_TIMEOUT_S = 300
 JUDGE_WORKERS = 3                                 # parallele Judge-Aufrufe (laufen in der Cloud, keine GPU)
 OLLAMA_EMBED_MODELS = {"bge-m3": "bge-m3"}        # Embedding-Name -> Ollama-Modell (minilm läuft per ONNX auf der CPU)
+
+# --- Erweiterungen der Pipeline (Optimierungsrunden ab Runde 5, je Runde ein Schalter) ---
+# Alle aus = Baseline. Reihenfolge = Priorität in rag.run(); Begründung je Runde in ITERATIONEN.md.
+FEATURES = {
+    "datum": False,        # heutiges Datum im Systemprompt
+    "chatverlauf": False,  # Verlauf an das Modell + Folgefrage in die Suche
+    "periode": False,      # Tool: Zeitbezüge auflösen
+    "glossar": False,      # Tool: Fachbegriffe/Synonyme → Suchanfrage + Definitionen
+    "vergleich": False,    # Tool: Teilsuchen je Zeitraum / Prognoseverlauf
+    "rechner": False,      # LLM-Tool: exakte Arithmetik (Function Calling)
+    "rueckfrage": False,   # LLM-Tool: Rückfrage bei nicht auflösbarer Mehrdeutigkeit
+}

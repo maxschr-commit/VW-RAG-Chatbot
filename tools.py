@@ -1,0 +1,275 @@
+"""Werkzeuge des agentischen Chatbots.
+
+Zwei Arten von Tools:
+  Vorverarbeitung (deterministisch, vor dem Retrieval, kein LLM-Aufruf nötig)
+    periode   – relative/unscharfe Zeitangaben → konkrete Berichtszeiträume
+    glossar   – Abkürzungen/Synonyme → Fachbegriffe (Suchanfrage) + Definitionen (Prompt)
+    vergleich – mehrere Zeiträume bzw. Prognoseverlauf → je Zeitraum eine eigene Suche
+  LLM-Tools (das Modell entscheidet per Function Calling, ob es sie aufruft)
+    rechner    – exakte Arithmetik (Differenzen, Anteile, Wachstumsraten)
+    rueckfrage – gezielte Rückfrage bei nicht auflösbarer Mehrdeutigkeit
+
+Jeder Aufruf wird als dict {"tool", "eingabe", "ergebnis"} protokolliert (answers.jsonl → tool_calls).
+"""
+from __future__ import annotations
+
+import ast
+import operator
+import re
+from datetime import date
+
+# ---------------------------------------------------------------- periode
+
+MONATE = {"januar": 1, "jänner": 1, "februar": 2, "märz": 3, "maerz": 3, "april": 4, "mai": 5, "juni": 6,
+          "juli": 7, "august": 8, "september": 9, "oktober": 10, "november": 11, "dezember": 12}
+
+# Berichte, die zu einem Zeitraum gehören (Hinweis fürs Modell und für die Suchanfrage)
+BERICHT = {"Q1": "Zwischenbericht Q1 (Januar–März)", "H1": "Halbjahresfinanzbericht H1 (Januar–Juni)",
+           "9M": "Zwischenbericht 9M (Januar–September)", "GJ": "Geschäftsbericht (Geschäftsjahr)"}
+
+
+def _year(tok: str) -> int:
+    y = int(tok)
+    return 2000 + y if y < 100 else y
+
+
+# Zahl 21–26 bzw. 2021–2026, nicht Teil eines Betrags (keine Ziffer/Komma/Punkt/% daneben)
+_YEAR = r"(?<![\d,.])(20(?:2[0-9])|2[0-9])(?![\d,.%]|\s?(?:%|prozent|mrd|mio|tsd|euro|€))"
+
+
+def periode(query: str, today: date) -> dict | None:
+    """Erkennt Zeitbezüge und löst relative Angaben bezogen auf `today` auf.
+
+    Rückgabe: {"zeitraeume": [{"jahr", "periode", "text"}], "hinweise": [...], "suchzusatz": str} oder None.
+    """
+    q = query.lower()
+    periods: list[dict] = []
+    notes: list[str] = []
+
+    def add(year: int, per: str, text: str):
+        p = {"jahr": year, "periode": per, "text": text}
+        if p not in periods:
+            periods.append(p)
+
+    # relative Jahresangaben
+    rel = None
+    if re.search(r"\b(dieses|diesem|laufende[nms]?|aktuelle[nms]?)\s+(jahr|geschäftsjahr|gj)\b|\bheuer\b", q):
+        rel = today.year
+        notes.append(f"„dieses/laufende Jahr“ = Geschäftsjahr {today.year} (heute ist der {today:%d.%m.%Y})")
+    elif re.search(r"\b(letzte[nms]?|vergangene[nms]?)\s+(jahr|geschäftsjahr|gj)\b", q):
+        rel = today.year - 1
+        notes.append(f"„letztes Jahr“ = Geschäftsjahr {today.year - 1}")
+
+    # Teilperiode
+    per = "GJ"
+    if re.search(r"\bq1\b|erste[nms]? quartal|1\. quartal", q):
+        per = "Q1"
+    elif re.search(r"\bh1\b|halbjahr|mitte\s|\bhj\b", q):
+        per = "H1"
+    elif re.search(r"\b9m\b|9 monat|neun monat|q3\b|dritte[nms]? quartal", q):
+        per = "9M"
+    elif re.search(r"\bq4\b|vierte[nms]? quartal|4\. quartal", q):
+        per = "Q4"
+        notes.append("Q4 wird nicht separat berichtet: Q4 = Geschäftsjahr minus 9 Monate (9M)")
+
+    years = [_year(m.group(1)) for m in re.finditer(_YEAR, q)]
+    years = [y for y in years if 2019 <= y <= today.year + 1]
+    # "21 bis 25" / "seit 2021" → Zeitreihe
+    span = re.search(_YEAR + r"\s*(?:bis|-|–)\s*" + _YEAR, q)
+    if span:
+        a, b = _year(span.group(1)), _year(span.group(2))
+        years = list(range(min(a, b), max(a, b) + 1))
+        notes.append(f"Zeitreihe {min(a, b)}–{max(a, b)}")
+    if rel and rel not in years:
+        years.append(rel)
+
+    for y in dict.fromkeys(years):
+        if per == "Q4":
+            add(y, "Q4", f"Q4 {y} (= GJ {y} − 9M {y})")
+        elif per == "GJ":
+            add(y, "GJ", f"Geschäftsjahr {y}")
+        else:
+            add(y, per, f"{per} {y}")
+
+    # Stichtage
+    if re.search(r"\bende\s", q):
+        notes.extend(f"„Ende {y}“ = Stichtag 31.12.{y} (Geschäftsbericht {y})" for y in years)
+    if re.search(r"\bmitte\s", q):
+        notes.extend(f"„Mitte {y}“ = Stichtag 30.06.{y} (Halbjahresfinanzbericht {y})" for y in years)
+
+    # Monat ohne Jahr ("im Januar") → letzter zurückliegender Monat dieses Namens
+    for name, m in MONATE.items():
+        if re.search(rf"\b(im|ende|anfang|mitte)\s+{name}\b", q) and not years:
+            y = today.year if m <= today.month else today.year - 1
+            add(y, "Monat", f"{name.capitalize()} {y}")
+            notes.append(f"„{name.capitalize()}“ ohne Jahr = {name.capitalize()} {y} (letzter zurückliegender)")
+            break
+
+    if not periods and not notes:
+        return None
+    for p in periods:
+        if p["periode"] in BERICHT:
+            notes.append(f"{p['text']}: Quelle {BERICHT[p['periode']]} {p['jahr']}")
+    zusatz = " ".join(dict.fromkeys(p["text"] for p in periods))
+    return {"zeitraeume": periods, "hinweise": list(dict.fromkeys(notes)), "suchzusatz": zusatz}
+
+
+# ---------------------------------------------------------------- glossar
+# Allgemeine Kennzahlen- und Jargonbegriffe aus dem VW-Reporting (nicht fragespezifisch).
+# muster: Regex auf die kleingeschriebene Frage · suche: Fachbegriffe für die Suchanfrage · definition: für den Prompt
+GLOSSAR = [
+    {"muster": r"\bncf\b|netto[- ]?cash[- ]?flow|free cash ?flow|\bfcf\b",
+     "suche": "Netto-Cashflow Konzernbereich Automobile",
+     "definition": "NCF = Netto-Cashflow (Konzernbereich Automobile): Cashflow aus laufender Geschäftstätigkeit "
+                   "abzüglich Investitionstätigkeit des laufenden Geschäfts."},
+    {"muster": r"\boe\b|operatives? ergebnis|\bebit\b|operating profit|operating result",
+     "suche": "Operatives Ergebnis",
+     "definition": "OE = Operatives Ergebnis (bei VW die zentrale Ergebnisgröße vor Finanzergebnis und Steuern)."},
+    {"muster": r"\bmarge\b|umsatzrendite|\bmargin\b|\bros\b",
+     "suche": "operative Umsatzrendite Operatives Ergebnis Umsatzerlöse",
+     "definition": "„Marge“ meint im VW-Reporting die operative Umsatzrendite = Operatives Ergebnis ÷ Umsatzerlöse "
+                   "(Konzern, sofern nicht anders genannt)."},
+    {"muster": r"nachsteuer|nach steuern|jahresüberschuss|net income|gewinn nach",
+     "suche": "Ergebnis nach Steuern",
+     "definition": "Nachsteuerergebnis = Ergebnis nach Steuern (Konzern-Gewinn- und Verlustrechnung)."},
+    {"muster": r"headcount|mitarbeitende|mitarbeiter|beschäftigte|belegschaft|\bftes?\b",
+     "suche": "Belegschaft Beschäftigte Mitarbeiter Konzern",
+     "definition": "Headcount = Belegschaft/Beschäftigte des Konzerns (Stichtagswert; Angabe mit/ohne "
+                   "nicht konsolidierte Gesellschaften bzw. Auszubildende kann abweichen – Abgrenzung nennen)."},
+    {"muster": r"verkauft|absatz|auslieferung|deliveries|zulassung",
+     "suche": "Auslieferungen an Kunden Absatz Fahrzeugabsatz",
+     "definition": "Achtung Mehrdeutigkeit: Auslieferungen an Kunden ≠ Absatz (Fahrzeugverkäufe des Konzerns, inkl. "
+                   "Lieferungen an Händler) ≠ Produktion. Bei „verkauft“ die verwendete Größe ausdrücklich benennen."},
+    {"muster": r"vorzüge|vorzugs|stämme|stammaktie|dividende",
+     "suche": "Dividende je Vorzugsaktie Stammaktie Dividendenvorschlag",
+     "definition": "Dividende: Vorschlag/Beschluss für ein Geschäftsjahr wird im Folgejahr ausgezahlt; "
+                   "Vorzugs- und Stammaktien haben unterschiedliche Dividenden – Gattung und Geschäftsjahr nennen."},
+    {"muster": r"nettoliquidität|cash|liquidität|hohen kante|flüssige mittel",
+     "suche": "Nettoliquidität Konzernbereich Automobile",
+     "definition": "Nettoliquidität (Konzernbereich Automobile) = Brutto-Liquidität (Zahlungsmittel, Wertpapiere, "
+                   "Darlehensforderungen, Termingeldanlagen) abzüglich Finanzschulden des Konzernbereichs Automobile."},
+    {"muster": r"\bumsatz|umstaz|revenue|sales revenue|erlöse",
+     "suche": "Umsatzerlöse",
+     "definition": "Umsatz = Umsatzerlöse."},
+    {"muster": r"sondereffekt|sondereinfl|einmaleffekt|einmalaufwend",
+     "suche": "Sondereinflüsse",
+     "definition": "Sondereffekte = im VW-Reporting „Sondereinflüsse“ (z. B. Restrukturierung, Rechtsrisiken)."},
+    {"muster": r"\bbev\b|e-mob|elektro|e-auto|\bev\b|e-auftrag|vollelektr",
+     "suche": "batterieelektrische Fahrzeuge BEV Anteil Auslieferungen Auftragseingang",
+     "definition": "BEV = batterieelektrische Fahrzeuge; BEV-Quote = Anteil BEV an den Auslieferungen."},
+    {"muster": r"prognose|ausblick|guidance|gewinnwarnung|erwart",
+     "suche": "Prognose Ausblick erwartet Volkswagen Konzern",
+     "definition": "Prognose = Ausblick im Geschäftsbericht; unterjährige Anpassungen erfolgen per Ad-hoc-Mitteilung "
+                   "oder im Zwischenbericht („Prognose aktualisiert“)."},
+    {"muster": r"\bad-?hoc",
+     "suche": "Ad-hoc-Mitteilung",
+     "definition": "Ad-hoc = Ad-hoc-Mitteilung nach Art. 17 MAR (kursrelevante Insiderinformation, oft vorläufige Eckdaten)."},
+    {"muster": r"\bipo\b|börsengang",
+     "suche": "Börsengang IPO Platzierung",
+     "definition": "IPO = Börsengang."},
+    {"muster": r"zöll|zoll|tariff",
+     "suche": "Zölle US-Importzölle Belastung Operatives Ergebnis",
+     "definition": "Zölle = (US-)Importzölle; Belastungen werden im Operativen Ergebnis berichtet."},
+    {"muster": r"\bgj\b", "suche": "Geschäftsjahr", "definition": "GJ = Geschäftsjahr."},
+    {"muster": r"capex|sachinvest", "suche": "Sachinvestitionen Investitionsquote",
+     "definition": "Capex = Sachinvestitionen (Konzernbereich Automobile)."},
+]
+
+
+def glossar(query: str) -> dict | None:
+    q = query.lower()
+    hits = [e for e in GLOSSAR if re.search(e["muster"], q)]
+    if not hits:
+        return None
+    return {"begriffe": [e["definition"].split(" = ")[0].split(":")[0] for e in hits],
+            "suchzusatz": " ".join(dict.fromkeys(e["suche"] for e in hits)),
+            "definitionen": [e["definition"] for e in hits]}
+
+
+# ---------------------------------------------------------------- vergleich
+
+PROGNOSE = re.compile(r"prognose|ausblick|guidance|gewinnwarnung|gesenkt|angehoben|planung|plan\b")
+
+
+def vergleich(query: str, per: dict | None) -> dict | None:
+    """Plant Teilsuchen: je Zeitraum eine Suche; im Modus 'Prognose' zusätzlich Prognose-Anpassungen."""
+    q = query.lower()
+    years = sorted({p["jahr"] for p in (per or {}).get("zeitraeume", [])})
+    subs: list[str] = []
+    modus = None
+    if PROGNOSE.search(q):
+        modus = "Prognose"
+        for y in years or [None]:
+            sfx = f" {y}" if y else ""
+            subs += [f"Prognose Ausblick Geschäftsjahr{sfx} Umsatzerlöse operative Umsatzrendite",
+                     f"Volkswagen AG aktualisiert die Prognose{sfx} Ad-hoc-Mitteilung",
+                     f"Ist-Werte Geschäftsjahr{sfx} Prognose erreicht"]
+    elif len(years) >= 2:
+        modus = "Zeitraum"
+        subs = [f"{query} {y}" for y in years]
+    elif years and re.search(r"vorjahr|jahr davor|jahr zuvor", q):
+        modus = "Zeitraum"
+        subs = [f"{query} {years[0]}", f"{query} {years[0] - 1}"]
+    if not subs:
+        return None
+    return {"modus": modus, "teilsuchen": subs}
+
+
+# ---------------------------------------------------------------- rechner (LLM-Tool)
+
+_OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
+        ast.Pow: operator.pow, ast.USub: operator.neg, ast.UAdd: operator.pos}
+
+
+def _eval(node):
+    if isinstance(node, ast.Expression):
+        return _eval(node.body)
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+        return node.value
+    if isinstance(node, ast.BinOp) and type(node.op) in _OPS:
+        a, b = _eval(node.left), _eval(node.right)
+        if isinstance(node.op, ast.Pow) and abs(b) > 10:
+            raise ValueError("Exponent zu groß")
+        return _OPS[type(node.op)](a, b)
+    if isinstance(node, ast.UnaryOp) and type(node.op) in _OPS:
+        return _OPS[type(node.op)](_eval(node.operand))
+    raise ValueError("nur Zahlen und + - * / ** ( ) erlaubt")
+
+
+def rechner(ausdruck: str) -> str:
+    """Wertet einen arithmetischen Ausdruck sicher aus (Dezimalkomma erlaubt)."""
+    expr = str(ausdruck).replace("−", "-").replace("×", "*").replace("÷", "/").replace("^", "**")
+    expr = re.sub(r"(?<=\d)\.(?=\d{3}\b)", "", expr)          # Tausenderpunkt 1.234 → 1234
+    expr = re.sub(r"(?<=\d),(?=\d)", ".", expr)               # Dezimalkomma
+    expr = expr.replace("%", "/100")
+    try:
+        val = _eval(ast.parse(expr, mode="eval"))
+    except Exception as e:                                    # Fehler zurück ans Modell, nicht abbrechen
+        return f"Fehler: {e}"
+    return f"{val:.6g}".replace(".", ",") if isinstance(val, float) else str(val)
+
+
+LLM_TOOLS = {
+    "rechner": {
+        "type": "function",
+        "function": {
+            "name": "rechner",
+            "description": "Berechnet einen arithmetischen Ausdruck exakt, z. B. Differenzen, prozentuale "
+                           "Veränderungen, Anteile, Durchschnitte oder Wachstumsraten. Nutze das Tool für JEDE "
+                           "Rechnung, statt im Kopf zu rechnen. Beispiel: (322,3-279,2)/279,2*100",
+            "parameters": {"type": "object",
+                           "properties": {"ausdruck": {"type": "string",
+                                                       "description": "Ausdruck mit Zahlen und + - * / ** ( )"}},
+                           "required": ["ausdruck"]}}},
+    "rueckfrage": {
+        "type": "function",
+        "function": {
+            "name": "rueckfrage",
+            "description": "Stellt dem Nutzer eine kurze Rückfrage. Nur verwenden, wenn die Frage ohne Klärung "
+                           "nicht sinnvoll beantwortbar ist (z. B. kein Zeitraum und mehrere gleich plausible "
+                           "Kennzahlen/Zeiträume). Wenn eine naheliegende Annahme möglich ist, stattdessen "
+                           "antworten und die Annahme nennen.",
+            "parameters": {"type": "object",
+                           "properties": {"frage": {"type": "string", "description": "die Rückfrage an den Nutzer"}},
+                           "required": ["frage"]}}},
+}

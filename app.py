@@ -53,6 +53,7 @@ def respond(message: str, history: list, strategy: str, embedding: str, k: int):
     if not message:
         yield history, gr.update(), ""
         return
+    prior = list(history)                                   # Verlauf vor dieser Frage (für Folgefragen)
     history = history + [{"role": "user", "content": message},
                          {"role": "assistant", "content": "_Suche in den Dokumenten …_"}]
     yield history, gr.update(), ""
@@ -62,29 +63,31 @@ def respond(message: str, history: list, strategy: str, embedding: str, k: int):
         history[-1]["content"] = "⚠️ Für diese Kombination aus Chunking und Embedding gibt es noch keine Collection."
         yield history, gr.update(), ""
         return
-    try:
-        hits = rag.retrieve(message, coll["name"], int(k))
-    except Exception as e:
-        history[-1]["content"] = f"⚠️ Fehler beim Retrieval: {e}"
-        yield history, gr.update(), ""
-        return
-    sources_md = (f"<p><small>Chunking: <b>{config.STRATEGIES[strategy]}</b> · "
-                  f"Embedding: <b>{embedding}</b> · k = {int(k)}</small></p>" + render_sources(hits))
 
-    answer, thought_chars = "", 0
+    answer, thought_chars, sources_md, tool_calls = "", 0, gr.update(), []
     try:
-        for kind, token in rag.generate_stream(message, hits):
+        for kind, val in rag.run(message, coll["name"], int(k), history=prior):
+            if kind == "tool":
+                tool_calls.append(val)
+                continue
+            if kind == "hits":
+                tools_info = (" · Tools: " + ", ".join(dict.fromkeys(c["tool"] for c in tool_calls))) if tool_calls else ""
+                sources_md = (f"<p><small>Chunking: <b>{config.STRATEGIES[strategy]}</b> · "
+                              f"Embedding: <b>{embedding}</b> · k = {int(k)}{tools_info}</small></p>"
+                              + render_sources(val))
+                yield history, sources_md, ""
+                continue
             if kind == "thinking":
-                thought_chars += len(token)
-                if thought_chars % 200 < len(token):   # Status nur gelegentlich aktualisieren
+                thought_chars += len(val)
+                if thought_chars % 200 < len(val):   # Status nur gelegentlich aktualisieren
                     history[-1]["content"] = f"_🤔 Denkt nach … ({thought_chars} Zeichen)_"
                     yield history, sources_md, ""
                 continue
-            answer += token
+            answer += val
             history[-1]["content"] = answer.lstrip()
             yield history, sources_md, ""
     except Exception as e:  # z. B. Ollama läuft nicht
-        history[-1]["content"] = f"⚠️ Fehler bei der Generierung (läuft Ollama?): {e}"
+        history[-1]["content"] = f"⚠️ Fehler (läuft Ollama?): {e}"
         yield history, sources_md, ""
 
 

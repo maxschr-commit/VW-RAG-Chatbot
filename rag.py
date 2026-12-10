@@ -1,10 +1,27 @@
-"""RAG-Kern: Retrieval aus ChromaDB + Antwortgenerierung mit qwen3:4b über Ollama."""
+"""RAG-Kern: Retrieval aus ChromaDB + Antwortgenerierung mit qwen3:4b über Ollama.
+
+Ab Runde 5 der Optimierung kommen Werkzeuge (tools.py) und Prompt-Erweiterungen hinzu. Jede Erweiterung
+hat einen Schalter in config.FEATURES; sind alle aus, verhält sich run() exakt wie die Baseline
+(retrieve → build_prompt → generate_stream).
+
+Ablauf von run() und Priorität der Werkzeuge:
+  1. chatverlauf  – Folgefragen: letzte Nutzerfrage fließt in die Suche ein, Verlauf geht an das Modell
+  2. periode      – Zeitbezug auflösen (braucht das Datum); Ergebnis nutzen glossar/vergleich mit
+  3. glossar      – Fachbegriffe/Synonyme ergänzen
+  4. vergleich    – mehrere Zeiträume/Prognoseverlauf → Teilsuchen, Treffer werden gemischt
+  5. Retrieval    – Originalfrage + erweiterte Suchanfrage(n), Round-Robin-Zusammenführung ohne Dubletten
+  6. Generierung  – LLM-Tools rechner/rueckfrage per Function Calling (Schleife, max. MAX_TOOL_ROUNDS)
+"""
+import hashlib
+import json
 from collections.abc import Iterator
+from datetime import date
 
 import chromadb
 import ollama
 
 import config
+import tools
 from embeddings import get_embedding_function
 
 SYSTEM_PROMPT = """Du bist ein hilfreicher Recherche-Assistent für Informationen zur Volkswagen AG.
@@ -12,6 +29,15 @@ Du gibst so umfassende Antworten wie möglich. Deine Antworten basieren jedoch n
 die dir in dieser Nachricht mitgeschickt werden. Belege jede Aussage mit der Nummer der Quelle in
 eckigen Klammern, z. B. [1] oder [2][4]. Wenn du aufgrund der Quellen nicht antworten kannst,
 antworte mit "In den Daten liegt kein Hinweis vor." Antworte auf Deutsch."""
+
+# Zusätze zum Systemprompt je Feature (nur aktiv, wenn der Schalter an ist)
+PROMPT_DATUM = "\nHeutiges Datum: {heute}. Beziehe relative Zeitangaben („dieses Jahr“, „im Januar“) auf dieses Datum."
+PROMPT_RECHNER = ("\nFür jede Berechnung (Differenz, Prozent, Anteil, Durchschnitt, Wachstumsrate) rufst du das Tool "
+                  "„rechner“ auf und übernimmst dessen Ergebnis. Nenne den Rechenweg kurz.")
+PROMPT_RUECKFRAGE = ("\nIst die Frage ohne Klärung nicht sinnvoll beantwortbar, rufe das Tool „rueckfrage“ auf. "
+                     "Ist eine naheliegende Annahme möglich, antworte und nenne die Annahme.")
+
+MAX_TOOL_ROUNDS = 4
 
 _client = chromadb.PersistentClient(path=str(config.CHROMA_PATH))
 _llm = ollama.Client(host=config.OLLAMA_HOST)
@@ -53,29 +79,116 @@ def retrieve(query: str, collection_name: str, n_results: int = config.N_RESULTS
     ]
 
 
-def build_prompt(query: str, hits: list[dict]) -> str:
+def retrieve_multi(queries: list[str], collection_name: str, n_results: int) -> list[dict]:
+    """Mehrere Suchanfragen in einem Aufruf; Treffer im Reißverschluss gemischt, Dubletten entfernt."""
+    collection = _get_collection(collection_name)
+    res = collection.query(query_texts=queries, n_results=n_results)
+    lists = [[{"text": d, "meta": m, "distance": dist} for d, m, dist in zip(docs, metas, dists)]
+             for docs, metas, dists in zip(res["documents"], res["metadatas"], res["distances"])]
+    out, seen = [], set()
+    for rank in range(n_results):
+        for lst in lists:
+            if rank < len(lst):
+                h = lst[rank]
+                key = (h["meta"].get("source"), h["meta"].get("page"), h["meta"].get("chunk_id"), h["text"][:80])
+                if key not in seen:
+                    seen.add(key)
+                    out.append(h)
+    return out[:n_results]
+
+
+def build_prompt(query: str, hits: list[dict], hinweise: list[str] | None = None) -> str:
     blocks = []
     for i, h in enumerate(hits, 1):
         m = h["meta"]
         blocks.append(f"[{i}] {m['doc_type']} · {m['source']} · Seite {m['page']}\n{h['text']}")
-    return "Quellen:\n\n" + "\n\n---\n\n".join(blocks) + f"\n\n====\nFrage: {query}"
+    extra = ("\n\n====\nHinweise zur Frage (aus Werkzeugen, keine Quellen):\n- " + "\n- ".join(hinweise)) if hinweise else ""
+    return "Quellen:\n\n" + "\n\n---\n\n".join(blocks) + extra + f"\n\n====\nFrage: {query}"
+
+
+# ---------------------------------------------------------------- Konfiguration / Doku
+
+def active_tools() -> list[str]:
+    """Aktive Werkzeuge in Prioritätsreihenfolge (fürs Manifest)."""
+    order = ["periode", "glossar", "vergleich", "rechner", "rueckfrage"]
+    return [t for t in order if config.FEATURES.get(t)]
+
+
+def system_prompt(today: date | None = None) -> str:
+    p = SYSTEM_PROMPT
+    if config.FEATURES.get("datum"):
+        p += PROMPT_DATUM.format(heute=f"{(today or date.today()):%d.%m.%Y}")
+    if config.FEATURES.get("rechner"):
+        p += PROMPT_RECHNER
+    if config.FEATURES.get("rueckfrage"):
+        p += PROMPT_RUECKFRAGE
+    return p
+
+
+def prompt_hash() -> str:
+    """Hash über Systemprompt (ohne konkretes Datum) + Feature-Schalter → Iterationsdoku."""
+    if not any(config.FEATURES.values()):                 # Baseline: gleicher Hash wie vor den Schaltern
+        return hashlib.sha256(SYSTEM_PROMPT.encode()).hexdigest()[:10]
+    sig = system_prompt(date(2000, 1, 1)) + json.dumps(config.FEATURES, sort_keys=True)
+    return hashlib.sha256(sig.encode()).hexdigest()[:10]
+
+
+# ---------------------------------------------------------------- Generierung
+
+def _options() -> dict:
+    return {"temperature": config.TEMPERATURE, "top_p": config.TOP_P, "top_k": config.TOP_K, "num_ctx": config.NUM_CTX}
 
 
 def generate_stream(query: str, hits: list[dict]) -> Iterator[tuple[str, str]]:
-    """Streamt (art, text)-Paare mit art = "thinking" oder "answer".
+    """Streamt (art, text)-Paare mit art = "thinking" oder "answer" (Baseline ohne Tools/Verlauf).
 
     qwen3:4b ist die Thinking-Variante. Mit think=True trennt Ollama den Denkprozess
     (message.thinking) sauber von der eigentlichen Antwort (message.content).
     """
-    stream = _llm.chat(
-        model=config.LLM_MODEL,
-        messages=[{"role": "system", "content": SYSTEM_PROMPT},
-                  {"role": "user", "content": build_prompt(query, hits)}],
-        think=True,
-        stream=True,
-        options={"temperature": config.TEMPERATURE, "top_p": config.TOP_P,
-                 "top_k": config.TOP_K, "num_ctx": config.NUM_CTX},
-    )
+    messages = [{"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": build_prompt(query, hits)}]
+    for kind, val in _chat_loop(messages, []):
+        if kind in ("thinking", "answer"):
+            yield kind, val
+
+
+def _chat_loop(messages: list[dict], llm_tools: list[dict]) -> Iterator[tuple[str, object]]:
+    """Chat mit optionalem Function Calling. Liefert ("thinking"|"answer", text) und ("tool", call-dict)."""
+    for _ in range(MAX_TOOL_ROUNDS + 1):
+        kwargs = {"tools": llm_tools} if llm_tools else {}
+        stream = _llm.chat(model=config.LLM_MODEL, messages=messages, think=True, stream=True,
+                           options=_options(), **kwargs)
+        content, calls = "", []
+        for part in stream:
+            msg = part["message"]
+            if msg.get("thinking"):
+                yield "thinking", msg["thinking"]
+            if msg.get("content"):
+                content += msg["content"]
+                yield "answer", msg["content"]
+            if msg.get("tool_calls"):
+                calls.extend(msg["tool_calls"])
+        if not calls:
+            return
+        messages.append({"role": "assistant", "content": content,
+                         "tool_calls": [{"function": {"name": c["function"]["name"],
+                                                      "arguments": dict(c["function"]["arguments"] or {})}}
+                                        for c in calls]})
+        for c in calls:
+            name, args = c["function"]["name"], dict(c["function"]["arguments"] or {})
+            if name == "rueckfrage":
+                frage = str(args.get("frage", "")).strip() or "Können Sie die Frage präzisieren?"
+                yield "tool", {"tool": "rueckfrage", "eingabe": args, "ergebnis": frage}
+                yield "answer", ("\n\n" if content else "") + frage
+                return
+            if name == "rechner":
+                result = tools.rechner(args.get("ausdruck", ""))
+            else:
+                result = f"Fehler: unbekanntes Tool {name}"
+            yield "tool", {"tool": name, "eingabe": args, "ergebnis": result}
+            messages.append({"role": "tool", "tool_name": name, "content": result})
+    # Tool-Budget erschöpft: letzte Runde ohne Tools erzwingen
+    stream = _llm.chat(model=config.LLM_MODEL, messages=messages, think=True, stream=True, options=_options())
     for part in stream:
         msg = part["message"]
         if msg.get("thinking"):
@@ -84,8 +197,73 @@ def generate_stream(query: str, hits: list[dict]) -> Iterator[tuple[str, str]]:
             yield "answer", msg["content"]
 
 
+def _history_text(history: list[dict] | None) -> list[dict]:
+    out = []
+    for m in history or []:
+        c = m.get("content")
+        if isinstance(c, list):                       # Gradio kann Inhalte als Teile-Liste liefern
+            c = " ".join(p.get("text", "") if isinstance(p, dict) else str(p) for p in c)
+        if m.get("role") in ("user", "assistant") and isinstance(c, str) and c.strip():
+            out.append({"role": m["role"], "content": c.strip()})
+    return out
+
+
+def run(query: str, collection_name: str, n_results: int = config.N_RESULTS,
+        history: list[dict] | None = None, today: date | None = None) -> Iterator[tuple[str, object]]:
+    """Komplette Pipeline. Liefert Ereignisse:
+       ("tool", call-dict) · ("hits", list[dict]) · ("thinking", text) · ("answer", text)
+    """
+    f = config.FEATURES
+    today = today or date.today()
+    hist = _history_text(history) if f.get("chatverlauf") else []
+    hinweise: list[str] = []
+
+    # 1. Folgefrage: Suche mit der vorherigen Nutzerfrage anreichern
+    context_q = query
+    if hist:
+        last_user = next((m["content"] for m in reversed(hist) if m["role"] == "user"), "")
+        context_q = f"{last_user} {query}".strip()
+
+    # 2.–4. Vorverarbeitende Werkzeuge
+    per = None
+    if f.get("periode"):
+        per = tools.periode(context_q, today)
+        yield "tool", {"tool": "periode", "eingabe": context_q, "ergebnis": per}
+        if per:
+            hinweise += per["hinweise"]
+    glo = None
+    if f.get("glossar"):
+        glo = tools.glossar(context_q)
+        yield "tool", {"tool": "glossar", "eingabe": context_q, "ergebnis": glo}
+        if glo:
+            hinweise += glo["definitionen"]
+    vgl = None
+    if f.get("vergleich"):
+        vgl = tools.vergleich(context_q, per)
+        yield "tool", {"tool": "vergleich", "eingabe": context_q, "ergebnis": vgl}
+
+    # 5. Retrieval
+    expanded = " ".join(x for x in (context_q, (per or {}).get("suchzusatz"), (glo or {}).get("suchzusatz")) if x)
+    queries = [query] if expanded == query else [context_q, expanded]
+    if vgl:
+        queries += [f"{s} {(glo or {}).get('suchzusatz', '')}".strip() for s in vgl["teilsuchen"]]
+    hits = (retrieve(query, collection_name, n_results) if len(queries) == 1
+            else retrieve_multi(list(dict.fromkeys(queries)), collection_name, n_results))
+    yield "hits", hits
+
+    # 6. Generierung
+    messages = [{"role": "system", "content": system_prompt(today)}, *hist,
+                {"role": "user", "content": build_prompt(query, hits, hinweise)}]
+    llm_tools = [tools.LLM_TOOLS[t] for t in ("rechner", "rueckfrage") if f.get(t)]
+    yield from _chat_loop(messages, llm_tools)
+
+
 def answer(query: str, collection_name: str, n_results: int = config.N_RESULTS) -> tuple[str, list[dict]]:
     """Nicht-streamende Variante, z. B. für die automatisierte Evaluation."""
-    hits = retrieve(query, collection_name, n_results)
-    text = "".join(t for kind, t in generate_stream(query, hits) if kind == "answer")
+    hits, text = [], ""
+    for kind, val in run(query, collection_name, n_results):
+        if kind == "hits":
+            hits = val
+        elif kind == "answer":
+            text += val
     return text.strip(), hits
