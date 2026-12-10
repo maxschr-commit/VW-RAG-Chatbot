@@ -51,6 +51,7 @@ Maschinenlesbar: `runs/kennzahlen_alle_laeufe.csv` (wird nach jedem Lauf automat
 | 1 | fixed_minilm_k10 | 0,11 | 0,06 | 0,38 | 1,73 | 1,37 | 20 % | 63 s | Baseline |
 | 2 | fixed_bge-m3_k10 | 0,26 | 0,21 | 0,63 | 2,18 | 2,03 | 60 % | 96 s | behalten |
 | (2W) | fixed_bge-m3_k10 (Wiederholung) | 0,27 | 0,22 | 0,64 | 2,03 | 1,90 | 50 % | 99 s | Schwankungsmessung |
+| 3 | recursive_bge-m3_k10 | 0,26 | 0,24 | 0,63 | 2,03 | 1,93 | 57 % | 101 s | verworfen (im Rauschen, Fakten-Recall −0,09) |
 
 ## Runden im Detail
 
@@ -124,3 +125,18 @@ Maschinenlesbar: `runs/kennzahlen_alle_laeufe.csv` (wird nach jedem Lauf automat
   und eine höhere Precision, vor allem bei Tabellenwert und Faktenabruf. Im Vortest (6 Fragen) lag das MRR mit 0,37 über Fixed (0,29).
 - **Änderung:** Chunking `fixed` → `recursive` (1000/250, Collection `vw_recursive_1000_250_bge-m3`), sonst identisch.
   Ab dieser Runde bewertet der Judge jede Antwort parallel zur Generierung (nur Ablauf, Bewertung unverändert).
+- **Lauf:** `runs/2026-12-10_193948_recursive_bge-m3_k10`
+- **Ergebnis (Runde 2 → 3):** Context Precision 0,26 → 0,26 · Recall 0,21 → 0,24 (+0,03, an der Schwelle) ·
+  Recall Fakten 0,45 → 0,37 (−0,09, über der Schwelle) · Semantic Similarity 0,63 → 0,63 · Judge gesamt 2,18 → 2,03
+  (−0,15; gegenüber dem Mittel aus Runde 2 und Wiederholung −0,08, also im Rauschen) · Korrektheit 2,03 → 1,93 ·
+  Verhalten 60 % → 57 % · Ø 96 → 101 s.
+  Recursive trifft öfter die exakte Belegseite (M03, M04), verliert aber Chunks mit den Pflichtzahlen (E01, E15, M01, K02).
+  Ein plausibler Grund: Der Splitter trennt an Zeilenumbrüchen und reißt so Tabellen auseinander, die im PDF-Text zeilenweise stehen.
+- **Entscheidung:** nicht übernommen. Keine Verbesserung über der Schwelle, dafür ein Rückgang beim Fakten-Recall.
+  Fixed bleibt bis zum Ergebnis von Runde 4 der Favorit.
+
+### Runde 4: spaCy + bge-m3 (nur Chunking)
+- **Hypothese:** Der satzbasierte spaCy-Splitter erzeugt inhaltlich geschlossene Chunks. Im Vortest hatte er das beste MRR (0,42).
+  Erwartet wird ein höherer Context Recall und eine höhere Precision als bei Fixed und Recursive, vor allem bei Fließtext-Fragen
+  (Ursachenanalyse, Ad-hoc-Inhalte). Bei Tabellenwerten ist ein Nachteil möglich, weil spaCy Tabellenzeilen schlecht als Sätze erkennt.
+- **Änderung:** Chunking `recursive` → `spacy` (1000/250, Collection `vw_spacy_1000_250_bge-m3`), sonst identisch.

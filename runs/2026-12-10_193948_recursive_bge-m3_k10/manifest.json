@@ -1,0 +1,47 @@
+{
+  "run_id": "2026-12-10_193948_recursive_bge-m3_k10",
+  "status": "fertig",
+  "gestartet": "2026-12-10T19:39:48",
+  "notiz": "Runde 3: Recursive + bge-m3 (nur Chunking)",
+  "dataset": {
+    "pfad": "C:\\Users\\maxim\\ITech Locher\\golden_dataset.json",
+    "name": "VW Golden Dataset",
+    "version": "1.3",
+    "bezugsdatum": "2026-12-10",
+    "fragen": 30
+  },
+  "pipeline": {
+    "chunking": "recursive",
+    "embedding": "bge-m3",
+    "collection": "vw_recursive_1000_250_bge-m3",
+    "k": 10,
+    "chunk_size": 1000,
+    "chunk_overlap": 250,
+    "llm": "qwen3:4b",
+    "num_ctx": 16384,
+    "temperature": 0.6,
+    "top_p": 0.95,
+    "top_k": 20,
+    "system_prompt_hash": "1e6ab13119",
+    "chatverlauf_genutzt": false,
+    "datum_im_prompt": false,
+    "tools": [
+      "retrieval"
+    ],
+    "features": {
+      "datum": false,
+      "chatverlauf": false,
+      "periode": false,
+      "glossar": false,
+      "vergleich": false,
+      "rechner": false,
+      "rueckfrage": false
+    }
+  },
+  "evaluation": {
+    "similarity_model": "paraphrase-multilingual",
+    "judge": "claude-cli/sonnet"
+  },
+  "question_ids": [],
+  "beendet": "2026-12-10T20:30:43"
+}

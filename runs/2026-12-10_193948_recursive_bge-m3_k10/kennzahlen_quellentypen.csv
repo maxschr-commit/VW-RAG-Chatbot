@@ -1,0 +1,5 @@
+﻿Quellentyp;fragen;ids;Context Precision;Context Recall;Context Recall (Fakten);Semantic Similarity;Judge: Korrektheit;Judge: Vollständigkeit;Judge: Belegtreue;Judge: Struktur/Prägnanz;Judge: Gesamt;Verhalten erfüllt;Antwortzeit gesamt [s];davon Retrieval [s];davon Denkphase [s];davon Antwort [s]
+Ad-hoc-Mitteilung;10;E09, E10, E11, K02, K03, K04, K05, K06, M03, M09;0,292;0,164;0,26;0,599;1,6;1,3;2,0;2,3;1,8;0,4;110,062;6,488;100,243;3,333
+Geschäftsbericht;17;E01, E02, E03, E04, E06, E12, E13, E15, K01, K02, K03, K04, K05, M01, M06, M07, M08;0,225;0,165;0,31;0,638;2,0;1,529;2,353;2,118;2,0;0,529;120,991;6,022;109,567;5,401
+Pressemitteilung;7;E06, E07, E08, K05, M04, M05, M06;0,194;0,31;0,476;0,616;1,429;1,429;2,0;2,143;1,75;0,429;115,531;6,493;105,549;3,49
+Zwischenbericht;8;E04, E05, K03, K05, M02, M03, M05, M06;0,325;0,333;0,375;0,583;1,625;1,75;2,125;2,375;1,969;0,375;117,296;6,48;107,398;3,418
