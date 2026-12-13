@@ -21,6 +21,7 @@ import chromadb
 import ollama
 
 import config
+import hybrid
 import tools
 from embeddings import get_embedding_function
 
@@ -69,14 +70,20 @@ def _get_collection(name: str):
     return _collections[name]
 
 
-def retrieve(query: str, collection_name: str, n_results: int = config.N_RESULTS) -> list[dict]:
-    collection = _get_collection(collection_name)
-    res = collection.query(query_texts=[query], n_results=n_results)
+def _search(collection, query: str, n_results: int, where: dict | None = None) -> list[dict]:
+    """Eine Suchanfrage: Vektorsuche, mit config.HYBRID zusätzlich BM25 (Fusion per RRF)."""
+    pool = max(config.HYBRID_POOL, n_results) if config.HYBRID else n_results
+    res = collection.query(query_texts=[query], n_results=pool, **({"where": where} if where else {}))
     # res enthält je Liste einen Eintrag pro Anfrage -> [0] = Treffer unserer einen Anfrage
-    return [
-        {"text": doc, "meta": meta, "distance": dist}
-        for doc, meta, dist in zip(res["documents"][0], res["metadatas"][0], res["distances"][0])
-    ]
+    vec = [(cid, {"text": doc, "meta": meta, "distance": dist})
+           for cid, doc, meta, dist in zip(res["ids"][0], res["documents"][0], res["metadatas"][0], res["distances"][0])]
+    if not config.HYBRID:
+        return [h for _, h in vec]
+    return hybrid.fuse([vec, hybrid.bm25_search(collection, query, pool, where)], n_results, config.RRF_K)
+
+
+def retrieve(query: str, collection_name: str, n_results: int = config.N_RESULTS) -> list[dict]:
+    return _search(_get_collection(collection_name), query, n_results)
 
 
 def retrieve_multi(queries: list[str | tuple[str, dict | None]], collection_name: str, n_results: int) -> list[dict]:
@@ -86,11 +93,9 @@ def retrieve_multi(queries: list[str | tuple[str, dict | None]], collection_name
     for q in queries:
         text, where = (q, None) if isinstance(q, str) else q
         try:
-            res = collection.query(query_texts=[text], n_results=n_results, **({"where": where} if where else {}))
+            lists.append(_search(collection, text, n_results, where))
         except Exception:                                   # z. B. Filter ohne Treffer → Teilsuche auslassen
             continue
-        lists.append([{"text": d, "meta": m, "distance": dist}
-                      for d, m, dist in zip(res["documents"][0], res["metadatas"][0], res["distances"][0])])
     out, seen = [], set()
     for rank in range(n_results):
         for lst in lists:

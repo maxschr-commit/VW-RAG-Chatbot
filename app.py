@@ -27,7 +27,7 @@ def render_sources(hits: list[dict]) -> str:
         snippet = html.escape(h["text"][:1200])
         parts.append(
             f"<details><summary><b>[{i}]</b> {m['doc_type']} · {html.escape(m['source'])} · "
-            f"S. {m['page']} <small>(Distanz {h['distance']:.3f})</small></summary>"
+            f"S. {m['page']} <small>({'Stichworttreffer' if h['distance'] is None else f'Distanz {h["distance"]:.3f}'})</small></summary>"
             f"<div style='white-space:pre-wrap;font-size:0.85em'>{snippet}</div></details>"
         )
     return "\n".join(parts)

@@ -101,7 +101,8 @@ def _manifest(cfg: RunConfig, g: dict, collection: str, n: int) -> dict:
                      "datum_im_prompt": bool(config.FEATURES.get("datum")),
                      "tools": ["retrieval", *rag.active_tools()], "features": dict(config.FEATURES),
                      "periode_suchzusatz": getattr(config, "PERIODE_SUCHZUSATZ", None),
-                     "glossar_extra": getattr(config, "GLOSSAR_EXTRA", None)},
+                     "glossar_extra": getattr(config, "GLOSSAR_EXTRA", None),
+                     "hybrid": config.HYBRID, "hybrid_pool": config.HYBRID_POOL, "rrf_k": config.RRF_K},
         "evaluation": {"similarity_model": config.SIMILARITY_MODEL,
                        "judge": f"claude-cli/{cfg.judge_model}" if cfg.use_judge else None},
         "question_ids": cfg.question_ids,
@@ -154,7 +155,7 @@ def _answer_one(item: dict, collection: str, k: int, stop: threading.Event, toda
     t_first = t_first or t_end
     return {
         "id": item["id"], "question": item["question"], "answer": answer.strip(), "aborted": aborted,
-        "hits": [{"text": h["text"], "meta": h["meta"], "distance": round(h["distance"], 4)} for h in hits],
+        "hits": [{"text": h["text"], "meta": h["meta"], "distance": None if h["distance"] is None else round(h["distance"], 4)} for h in hits],
         "timing": {"retrieval_s": round(t_ret, 2), "thinking_s": round(t_first - t1, 2),
                    "answer_s": round(t_end - t_first, 2), "total_s": round(t_end - t0, 2)},
         "thinking_chars": thinking_chars, "tool_calls": tool_calls,

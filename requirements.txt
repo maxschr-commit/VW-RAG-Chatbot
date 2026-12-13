@@ -6,6 +6,7 @@ chromadb
 spacy
 gradio
 ollama
+rank_bm25             # Stichwortsuche für die Hybrid-Suche (hybrid.py)
 pandas                # Evaluation: Aggregation
 openpyxl              # Evaluation: Excel-Report
 # spaCy-Modell separat:  python -m spacy download de_core_news_sm

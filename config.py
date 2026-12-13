@@ -58,7 +58,7 @@ FEATURES = {
     "datum": False,        # heutiges Datum im Systemprompt
     "chatverlauf": False,  # Verlauf an das Modell + Folgefrage in die Suche
     "periode": True,       # Tool: Zeitbezüge auflösen (Runde 6)
-    "glossar": True,       # Tool: Fachbegriffe/Synonyme → Suchanfrage + Definitionen (Runde 8, bleibt auf Nutzerentscheid an)
+    "glossar": False,      # Tool: Fachbegriffe/Synonyme → Suchanfrage + Definitionen (Runde 8–10 an, ab Runde 11 pausiert)
     "vergleich": True,     # Tool: Teilsuchen je Zeitraum / Prognoseverlauf (Runde 5)
     "rechner": False,      # LLM-Tool: exakte Arithmetik (Function Calling) (Runde 9: vorläufig zurückgenommen, Retest nach Runde 12)
     "rueckfrage": True,    # LLM-Tool: Rückfrage bei nicht auflösbarer Mehrdeutigkeit (Runde 10)
@@ -67,3 +67,7 @@ FEATURES = {
 PERIODE_SUCHZUSATZ = False
 # glossar: so viele zusätzliche Chunks aus der Fachbegriff-Suche werden an die k Treffer angehängt
 GLOSSAR_EXTRA = 3
+# Hybrid-Suche (Runde 11): Vektorsuche + BM25, je HYBRID_POOL Kandidaten, gemischt per Reciprocal Rank Fusion
+HYBRID = True
+HYBRID_POOL = 50
+RRF_K = 60                  # Standardwert aus der Literatur, nicht auf das Dataset abgestimmt

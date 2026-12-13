@@ -67,6 +67,7 @@ Maschinenlesbar: `runs/kennzahlen_alle_laeufe.csv` (wird nach jedem Lauf automat
 | 8 | + Tool glossar (Definitionen + 3 Zusatz-Chunks) | 0,31 | 0,31 | 0,56 | 2,08 | 2,00 | 33 % | 114 s | nach Daten kein Gewinn (Verhalten −27 pp), bleibt auf Nutzerentscheid an |
 | 9 | + Tool rechner (glossar an) | 0,31 | 0,31 | 0,55 | 1,96 | 1,83 | 27 % | 120 s | vorläufig zurückgenommen (kein Gewinn, Zielkategorie −0,25) |
 | 10 | + Tool rueckfrage (glossar an, rechner aus) | 0,31 | 0,31 | 0,58 | 2,08 | 1,97 | 30 % | 98 s | behalten (Zielfrage 1,75 → 3,00, kein Schaden) |
+| 11 | Hybrid-Suche (Basis Runde 7 + rueckfrage) | 0,36 | 0,24 | 0,63 | 2,36 | 2,30 | 53 % | 90 s | vorläufig behalten (höchste Judge-Note, aber Fakten-Recall −0,08; Ausnahme, siehe Details) |
 
 ## Runden im Detail
 
@@ -341,3 +342,38 @@ Hebel = Summe der fehlenden Judge-Punkte bis zur Note 4 über alle betroffenen F
   Runde 7 bleiben Vollständigkeit (−0,37) und Verhalten (60 % → 30 %) über der Schwelle schlechter. Der Einbruch begann mit `glossar`
   in Runde 8 und zeigt sich in allen drei Läufen mit dem Tool (33 %, 27 %, 30 %). Das spricht gegen eine reine Zufallsschwankung.
   `glossar` bleibt auf Nutzerentscheid aktiv, der Test ohne Zusatz-Chunks ist nach Runde 12 vorgesehen.
+
+### Runde 11: Hybrid-Suche (Vektorsuche + BM25)
+- **Basis:** Auf Entscheidung des Nutzers gilt ab hier die Konfiguration aus Runde 7 (`vergleich`, `periode`) plus `rueckfrage` aus
+  Runde 10. `glossar` und `rechner` sind pausiert.
+- **Adressierte Schwachstelle:** Das Retrieval. 43 von 68 Goldseiten fehlen schon in den Top 50 der Vektorsuche (nur Originalfrage).
+- **Hypothese:** BM25 findet exakte Begriffe, Zahlen und Jahrgänge, die das Embedding verwischt. Erwartet werden höherer Context Recall und
+  Fakten-Recall und dadurch weniger falsche Ablehnungen.
+- **Änderung:** `config.HYBRID = True` (`hybrid.py`). Jede Suchanfrage, auch die Teilsuchen von `vergleich` mit ihren Filtern, holt je
+  50 Kandidaten aus Vektorsuche und BM25 und mischt sie per Reciprocal Rank Fusion (Standardwert 60, nicht auf das Dataset abgestimmt).
+  BM25 sieht zusätzlich Dokumenttyp und Berichtsjahr, weil beides nicht im Chunk-Text steht.
+- **Einschränkung:** Runde 7 plus `rueckfrage` wurde nie allein gemessen. Der Vergleich mit Runde 7 ist beim Retrieval eindeutig, weil
+  `rueckfrage` die Suche nicht berührt. Bei den Antworten enthält er auch den Effekt von `rueckfrage`.
+- **Vortest (nur Suche, vor dem Lauf):** Goldseiten in den Top 10: 17 → 14 von 68. Das spricht gegen die Hypothese. Die Parameter
+  bleiben trotzdem auf den Standardwerten, damit nicht auf das Dataset optimiert wird. Korrigiert wurde nur ein Fehler (Q1 und H1
+  wurden in zwei Teile zerlegt).
+- **Lauf:** `runs/2026-12-13_150821_fixed_bge-m3_k10`
+- **Ergebnis (Runde 7 → 11):** Judge gesamt 2,18 → 2,36 (+0,18, knapp unter der Schwelle 0,20) · Korrektheit 2,10 → 2,30 (+0,20) ·
+  Vollständigkeit 1,87 → 1,87 · Belegtreue 2,40 → 2,70 (+0,30) · Verhalten 60 % → 53 % · **Context Precision 0,32 → 0,36 (+0,04, über
+  der Schwelle)** · Context Recall 0,26 → 0,24 · **Fakten-Recall 0,46 → 0,38 (−0,08, über der Schwelle)** · Ø 95 → 90 s.
+- **Hypothese nur teilweise bestätigt:** Der Recall steigt nicht, die Goldseiten in den Top 10 gehen von 17 auf 14 zurück. Trotzdem werden
+  die Antworten tendenziell besser.
+- **Wo es hilft:** bei Fragen mit eindeutigen Suchwörtern wie „Ad-hoc“, „Q1“, „Januar“. E08 (1,25 → 3,75) und E11 (1,25 → 3,75)
+  erreichen erstmals ihre Goldseite, dazu M03 (+1,25) und K06 (+1,00).
+- **Wo es schadet:** bei Fachjargon (−0,42), etwa „Marge“ in E05 (2,50 → 1,25). Diese Wörter stehen so nicht im Bericht, BM25 liefert dann
+  unpassende Treffer, die gute Vektortreffer verdrängen. K04 und M09 verlieren so ihre Goldseite.
+- **Fakten-Recall mit Vorsicht:** Bei E01 und E12 fällt er von 1,00 auf 0,00, obwohl die Antworten richtig bleiben (3,25 und 3,75). Bei E01 war
+  der frühere Treffer eine zufällig gleiche Zahl aus einem anderen Zusammenhang.
+- **Technischer Ausfall:** Bei E04 brach Ollama die Generierung ab, weil sich das Modell in einer Wiederholung verfing. Die leere Antwort
+  zählt mit 1,00 und wurde nicht wiederholt, weil ein gezielter zweiter Versuch das Ergebnis schönen würde.
+- **Ohne E04** (29 Fragen) beträgt der Zuwachs 2,18 → 2,41 (+0,22) und läge über der Schwelle.
+- **Entscheidung:** vorläufig behalten, **als bewusste Ausnahme von der eigenen Regel**. Streng genommen wäre die Änderung zurückzunehmen:
+  Der Judge-Zuwachs ist nur eine Tendenz, und der Fakten-Recall sinkt über der Schwelle. Runde 3 wurde aus diesem Grund verworfen.
+  Für die Ausnahme sprechen zwei Punkte. Der Fakten-Recall misst bei E01 und E12 keinen echten Verlust. Und Runde 12 braucht den
+  größeren Kandidatenpool: Unter den je 50 Kandidaten beider Suchen sind 33 Goldseiten, bei der Vektorsuche allein 24. Bringt der
+  Reranker die verlorenen Goldseiten nicht zurück, wird die Hybrid-Suche zurückgenommen.
