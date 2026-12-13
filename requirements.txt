@@ -7,6 +7,8 @@ spacy
 gradio
 ollama
 rank_bm25             # Stichwortsuche für die Hybrid-Suche (hybrid.py)
+transformers          # Reranker (rerank.py)
+torch                 # Reranker; für die GPU: pip install torch --index-url https://download.pytorch.org/whl/cu126
 pandas                # Evaluation: Aggregation
 openpyxl              # Evaluation: Excel-Report
 # spaCy-Modell separat:  python -m spacy download de_core_news_sm

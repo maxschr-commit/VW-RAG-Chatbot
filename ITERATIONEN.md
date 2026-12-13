@@ -68,6 +68,7 @@ Maschinenlesbar: `runs/kennzahlen_alle_laeufe.csv` (wird nach jedem Lauf automat
 | 9 | + Tool rechner (glossar an) | 0,31 | 0,31 | 0,55 | 1,96 | 1,83 | 27 % | 120 s | vorläufig zurückgenommen (kein Gewinn, Zielkategorie −0,25) |
 | 10 | + Tool rueckfrage (glossar an, rechner aus) | 0,31 | 0,31 | 0,58 | 2,08 | 1,97 | 30 % | 98 s | behalten (Zielfrage 1,75 → 3,00, kein Schaden) |
 | 11 | Hybrid-Suche (Basis Runde 7 + rueckfrage) | 0,36 | 0,24 | 0,63 | 2,36 | 2,30 | 53 % | 90 s | vorläufig behalten (höchste Judge-Note, aber Fakten-Recall −0,08; Ausnahme, siehe Details) |
+| 12 | + Reranker bge-reranker-v2-m3 | 0,45 | 0,50 | 0,62 | 2,46 | 2,47 | 67 % | 88 s | behalten (Recall +0,26, Fakten-Recall +0,18, nichts schlechter) |
 
 ## Runden im Detail
 
@@ -377,3 +378,32 @@ Hebel = Summe der fehlenden Judge-Punkte bis zur Note 4 über alle betroffenen F
   Für die Ausnahme sprechen zwei Punkte. Der Fakten-Recall misst bei E01 und E12 keinen echten Verlust. Und Runde 12 braucht den
   größeren Kandidatenpool: Unter den je 50 Kandidaten beider Suchen sind 33 Goldseiten, bei der Vektorsuche allein 24. Bringt der
   Reranker die verlorenen Goldseiten nicht zurück, wird die Hybrid-Suche zurückgenommen.
+
+### Runde 12: Reranker (`bge-reranker-v2-m3`)
+- **Adressierte Schwachstelle:** Die richtige Seite ist oft unter den Kandidaten, aber nicht in den Top 10. Unter den je 50 Treffern von
+  Vektorsuche und BM25 sind 33 Goldseiten, in den Top 10 der Hybrid-Suche nur 14.
+- **Hypothese:** Ein Cross-Encoder liest Frage und Chunk gemeinsam und erkennt die passenden Kandidaten besser als die Rangmischung.
+  Erwartet werden deutlich höherer Context Recall und Fakten-Recall, bessere Korrektheit und weniger falsche Ablehnungen. Dabei soll er
+  auch die Goldseiten zurückholen, die Runde 11 verloren hat (Bedingung dafür, dass die Hybrid-Suche bleibt).
+- **Änderung:** gegenüber Runde 11 nur `config.RERANK = True` (`rerank.py`). Je Suchanfrage werden alle Kandidaten (bis zu 100) neu bewertet
+  und die besten 10 übernommen, das gilt auch für die Teilsuchen von `vergleich`. k bleibt 10, alle Modellwerte sind Standard.
+- **Vortest (nur Suche, vor dem Lauf):** Goldseiten in den Top 10: Vektor 17, Hybrid 14, **Hybrid + Reranker 29** von 68. Die Suche dauert
+  im Mittel 3,7 statt 0,4 s je Frage.
+- **Lauf:** `runs/2026-12-13_161758_fixed_bge-m3_k10`
+- **Ergebnis (Runde 11 → 12):** **Context Precision 0,36 → 0,45 (+0,09) · Context Recall 0,24 → 0,50 (+0,26) · Fakten-Recall 0,38 → 0,56
+  (+0,18)**, alle drei deutlich über der Schwelle · Judge gesamt 2,36 → 2,46 (+0,10, im Rauschen) · Korrektheit 2,30 → 2,47 (+0,17, Tendenz) ·
+  Vollständigkeit 1,87 → 2,00 · Belegtreue 2,70 → 2,63 · Verhalten 53 % → 67 % · Semantic Similarity 0,63 → 0,62 · Ø 90 → 88 s.
+  Goldseiten in den Top 10: 14 → 29 von 68.
+- **Retrieval-Block zusammen (Runde 7 → 12):** Judge gesamt 2,18 → 2,46 (+0,28) und Korrektheit 2,10 → 2,47 (+0,37) liegen über den
+  Schwellen. Streng mit der Streuung genau dieser beiden Läufe gerechnet (± 0,32 und ± 0,43) reicht es knapp nicht für einen Beleg.
+  `rueckfrage` ist in diesem Vergleich mit enthalten.
+- **Wo es hilft:** Ursachenanalyse (+0,75), Fragen mit erwartetem Tool `rechner` (+0,54), Berechnung (+0,47). M01 nennt jetzt den richtigen
+  Rückgang und rechnet den Anteil der zwei größten Posten richtig aus, ganz ohne Rechner. Das stützt die Diagnose aus Runde 9:
+  Es fehlten die Zahlen, nicht das Rechnen. Ablehnungen mit „kein Hinweis in den Daten“ gehen von 7 (plus ein Ausfall) auf 5 zurück.
+- **Wo es nicht reicht:** Bei K02, K04 und M09 sind die Goldseiten jetzt teilweise da, das Modell nutzt sie aber nicht richtig. K02 hält die
+  Ist-Werte 2023 für die Prognose 2024. Die Grenze verschiebt sich damit von der Suche zum Sprachmodell. M05 (−1,25), M03 (−1,25) und
+  K06 (−1,00) fallen zurück. M08 scheitert weiter am nicht genutzten Chatverlauf.
+- **Braucht es die Hybrid-Suche noch?** Nachtest ohne LLM, Goldseiten in den Top 10: Reranker mit 50 oder 100 Vektor-Kandidaten je 27, mit
+  Hybrid-Kandidaten 29 von 68. Den Sprung macht der Reranker, BM25 steuert nur zwei Seiten bei. Die Bedingung aus Runde 11 ist erfüllt:
+  Die dort verlorenen Goldseiten (K03, K04, M09) sind zurück. Die Hybrid-Suche bleibt, ihr Beitrag ist aber klein.
+- **Entscheidung:** behalten. Stärkste Verbesserung des Retrievals seit dem Wechsel auf bge-m3, kein Wert über der Schwelle schlechter.

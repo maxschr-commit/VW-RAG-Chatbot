@@ -71,3 +71,8 @@ GLOSSAR_EXTRA = 3
 HYBRID = True
 HYBRID_POOL = 50
 RRF_K = 60                  # Standardwert aus der Literatur, nicht auf das Dataset abgestimmt
+# Reranker (Runde 12): sortiert alle Kandidaten einer Suchanfrage (bis 2 × HYBRID_POOL) neu, statt sie per RRF zu mischen
+RERANK = True
+RERANK_MODEL = "BAAI/bge-reranker-v2-m3"
+RERANK_BATCH = 16
+RERANK_MAX_TOKENS = 512
