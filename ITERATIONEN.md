@@ -64,7 +64,8 @@ Maschinenlesbar: `runs/kennzahlen_alle_laeufe.csv` (wird nach jedem Lauf automat
 | 5 | + Tool vergleich | 0,32 | 0,27 | 0,65 | 2,14 | 1,97 | 60 % | 100 s | behalten (Retrieval +0,05, Prognoseverlauf +0,75) |
 | 6 | + Tool periode (Hinweis + Suchzusatz) | 0,31 | 0,28 | 0,64 | 2,21 | 2,17 | 63 % | 102 s | zurückgenommen (Fakten-Recall −0,10) |
 | 7 | + Tool periode (nur Hinweis) | 0,32 | 0,26 | 0,64 | 2,18 | 2,10 | 60 % | 95 s | behalten (Korrektheit-Tendenz, kein Schaden) |
-| 8 | + Tool glossar (Definitionen + 3 Zusatz-Chunks) | 0,31 | 0,31 | 0,56 | 2,08 | 2,00 | 33 % | 114 s | zurückgenommen (Verhalten −27 pp, Zielkategorie schlechter) |
+| 8 | + Tool glossar (Definitionen + 3 Zusatz-Chunks) | 0,31 | 0,31 | 0,56 | 2,08 | 2,00 | 33 % | 114 s | nach Daten kein Gewinn (Verhalten −27 pp), bleibt auf Nutzerentscheid an |
+| 9 | + Tool rechner (glossar an) | 0,31 | 0,31 | 0,55 | 1,96 | 1,83 | 27 % | 120 s | vorläufig zurückgenommen (kein Gewinn, Zielkategorie −0,25) |
 
 ## Runden im Detail
 
@@ -286,6 +287,34 @@ Hebel = Summe der fehlenden Judge-Punkte bis zur Note 4 über alle betroffenen F
   Antworten aus Runde 7 erneut bewertet und die aus Runde 8 ein zweites Mal (nur zur Diagnose, die Tabelle zeigt die Originalwerte).
   Runde 7: gesamt 2,18 → 2,17, Verhalten 60 % → 53 %. Runde 8: 2,08 → 2,10, 33 % → 37 %. Der Judge ist stabil. Mit gleichem
   Bewertungstag beträgt der Rückgang beim Verhalten 17 bis 20 pp statt 27 pp und liegt damit an der Schwelle, nicht klar darüber.
-- **Entscheidung:** zurückgenommen (Circle Back). Kein Gewinn in der Zielkategorie, dafür schlechteres Verhalten und längere Antwortzeit.
-  Basis für Runde 9 bleibt Runde 7. Das Tool bleibt im Code und wird nach dem Retrieval-Block (Runde 11–12) erneut getestet, dann
-  nur mit Definitionen (`GLOSSAR_EXTRA = 0`) und damit ohne Zusatz-Chunks aus falschen Jahren.
+- **Entscheidung:** Nach den Daten wäre das Tool zurückzunehmen: kein Gewinn in der Zielkategorie, schlechteres Verhalten, längere
+  Antwortzeit. **Auf Entscheidung des Nutzers bleibt es trotzdem aktiv**, weil am Ende alle Tools eingebaut sein sollen. Basis für
+  Runde 9 ist damit Runde 8. Der Nachteil wird mitgeführt. Nach dem Retrieval-Block (Runde 11–12) wird eine Variante nur mit
+  Definitionen (`GLOSSAR_EXTRA = 0`) getestet, also ohne Zusatz-Chunks aus falschen Jahren.
+
+### Runde 9: Tool `rechner` (exakte Arithmetik per Function Calling)
+- **Adressierte Schwachstelle:** Prüfdimension Berechnung (Judge 1,78, Hebel 17,8) und die 7 Fragen mit erwartetem Tool `rechner`
+  (Judge 1,61, Hebel 16,8).
+- **Hypothese:** Das Modell gibt Rechnungen an das Tool ab, statt im Denkmodus zu rechnen. Erwartet werden exakte Ergebnisse und etwas
+  bessere Korrektheit bei Berechnung. Der Effekt dürfte klein sein: Die Analyse vor Runde 6 fand keinen Rechenfehler, sondern falsche
+  Eingangszahlen, und die behebt ein Rechner nicht. Das Retrieval bleibt gegenüber Runde 8 unverändert.
+- **Änderung:** gegenüber Runde 8 nur `FEATURES["rechner"] = True`: Function Calling mit `tools.rechner` und ein Satz im Systemprompt
+  („Für jede Berechnung … rufst du das Tool auf“). Vor dem Lauf korrigiert: `0.125` wurde als Tausenderzahl gelesen, große
+  Ergebnisse wurden auf 6 Stellen gekürzt. Außerdem stand in der Tool-Beschreibung ein Rechenbeispiel mit echten Konzernumsätzen aus
+  dem Dataset; es wurde durch neutrale Zahlen ersetzt, damit das Modell keine Antworten vorgesagt bekommt.
+- **Lauf:** `runs/2026-12-13_124343_fixed_bge-m3_k10`
+- **Ergebnis (Runde 8 → 9):** Judge gesamt 2,08 → 1,96 (−0,13) · Korrektheit 2,00 → 1,83 (−0,17) · Vollständigkeit 1,63 → 1,43 (−0,20) ·
+  Belegtreue 2,23 → 2,17 · Verhalten 33 % → 27 % · Semantic Similarity 0,56 → 0,55 · Ø 114 → 120 s. Alle Änderungen liegen im
+  Rauschen, zeigen aber alle in dieselbe Richtung. Die Retrieval-Kennzahlen sind gleich, bei 3 Fragen (E12, M01, M03) unterscheiden
+  sich hintere Treffer.
+- **Zielkategorie verfehlt:** Fragen mit erwartetem Tool `rechner` −0,25 (Korrektheit −0,43), Berechnung −0,16.
+- **Ursache:** Das Modell ruft den Rechner nur bei 3 Fragen auf, davon bei 2 der 7 erwarteten. Nur ein Aufruf ist sinnvoll
+  (M06: 6153 / 87377 = 7,04 %, schon ohne Tool richtig). Bei E07 liest es „23“ als Wert statt als Jahr und rechnet (23 − 22,9) / 23,
+  bei M01 setzt es Vorstandsvergütungen ein. Die Hypothese bestätigt sich: Der Rechner rechnet exakt, aber mit falschen
+  Eingangszahlen. Die richtigen fehlen meist im Kontext.
+- **Summe beider Tools (Runde 7 → 9):** Judge gesamt 2,18 → 1,96 (−0,22), Vollständigkeit −0,43 und Verhalten −33 pp (60 % → 27 %)
+  liegen über der Schwelle, Korrektheit −0,27 und Semantic Similarity −0,10 knapp darunter. Antworten mit „kein Hinweis in den
+  Daten“ nehmen von 7 auf 12 zu (Runde 2 bis 7: 7 bis 8). Einzeln wirkte jede Runde wie Rauschen, zusammen ist es ein Rückschritt. Das 4B-Modell
+  verkraftet mehr Hinweise, Chunks und Tool-Regeln schlecht, solange das Retrieval die richtigen Seiten nicht liefert.
+- **Entscheidung:** vorläufig zurückgenommen. Das Tool bleibt im Code und wird nach dem Retrieval-Block erneut getestet. Ob für
+  Runde 10 auch `glossar` pausiert (Basis Runde 7), entscheidet der Nutzer.

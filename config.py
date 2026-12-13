@@ -58,9 +58,9 @@ FEATURES = {
     "datum": False,        # heutiges Datum im Systemprompt
     "chatverlauf": False,  # Verlauf an das Modell + Folgefrage in die Suche
     "periode": True,       # Tool: Zeitbezüge auflösen (Runde 6)
-    "glossar": False,      # Tool: Fachbegriffe/Synonyme → Suchanfrage + Definitionen (Runde 8: zurückgenommen, Retest nach Runde 12)
+    "glossar": True,       # Tool: Fachbegriffe/Synonyme → Suchanfrage + Definitionen (Runde 8, bleibt auf Nutzerentscheid an)
     "vergleich": True,     # Tool: Teilsuchen je Zeitraum / Prognoseverlauf (Runde 5)
-    "rechner": False,      # LLM-Tool: exakte Arithmetik (Function Calling)
+    "rechner": False,      # LLM-Tool: exakte Arithmetik (Function Calling) (Runde 9: vorläufig zurückgenommen, Retest nach Runde 12)
     "rueckfrage": False,   # LLM-Tool: Rückfrage bei nicht auflösbarer Mehrdeutigkeit
 }
 # periode: Zeitraum auch an die Suchanfrage anhängen? Runde 6 (ja) senkte den Fakten-Recall → ab Runde 7 nur Prompt-Hinweise

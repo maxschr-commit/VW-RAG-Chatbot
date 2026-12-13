@@ -265,14 +265,14 @@ def _eval(node):
 def rechner(ausdruck: str) -> str:
     """Wertet einen arithmetischen Ausdruck sicher aus (Dezimalkomma erlaubt)."""
     expr = str(ausdruck).replace("−", "-").replace("×", "*").replace("÷", "/").replace("^", "**")
-    expr = re.sub(r"(?<=\d)\.(?=\d{3}\b)", "", expr)          # Tausenderpunkt 1.234 → 1234
+    expr = re.sub(r"(?<![\d.,])([1-9]\d{0,2}(?:\.\d{3})+)(?!\d)", lambda m: m[1].replace(".", ""), expr)  # 1.234 → 1234, 0.125 bleibt
     expr = re.sub(r"(?<=\d),(?=\d)", ".", expr)               # Dezimalkomma
     expr = expr.replace("%", "/100")
     try:
         val = _eval(ast.parse(expr, mode="eval"))
     except Exception as e:                                    # Fehler zurück ans Modell, nicht abbrechen
         return f"Fehler: {e}"
-    return f"{val:.6g}".replace(".", ",") if isinstance(val, float) else str(val)
+    return (f"{val:.4f}".rstrip("0").rstrip(".") if abs(val) >= 1 else f"{val:.6g}").replace(".", ",")
 
 
 LLM_TOOLS = {
@@ -282,7 +282,7 @@ LLM_TOOLS = {
             "name": "rechner",
             "description": "Berechnet einen arithmetischen Ausdruck exakt, z. B. Differenzen, prozentuale "
                            "Veränderungen, Anteile, Durchschnitte oder Wachstumsraten. Nutze das Tool für JEDE "
-                           "Rechnung, statt im Kopf zu rechnen. Beispiel: (322,3-279,2)/279,2*100",
+                           "Rechnung, statt im Kopf zu rechnen. Beispiel: (120,5-98,4)/98,4*100",
             "parameters": {"type": "object",
                            "properties": {"ausdruck": {"type": "string",
                                                        "description": "Ausdruck mit Zahlen und + - * / ** ( )"}},
