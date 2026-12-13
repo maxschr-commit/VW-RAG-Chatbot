@@ -61,7 +61,7 @@ FEATURES = {
     "glossar": True,       # Tool: Fachbegriffe/Synonyme → Suchanfrage + Definitionen (Runde 8, bleibt auf Nutzerentscheid an)
     "vergleich": True,     # Tool: Teilsuchen je Zeitraum / Prognoseverlauf (Runde 5)
     "rechner": False,      # LLM-Tool: exakte Arithmetik (Function Calling) (Runde 9: vorläufig zurückgenommen, Retest nach Runde 12)
-    "rueckfrage": False,   # LLM-Tool: Rückfrage bei nicht auflösbarer Mehrdeutigkeit
+    "rueckfrage": True,    # LLM-Tool: Rückfrage bei nicht auflösbarer Mehrdeutigkeit (Runde 10)
 }
 # periode: Zeitraum auch an die Suchanfrage anhängen? Runde 6 (ja) senkte den Fakten-Recall → ab Runde 7 nur Prompt-Hinweise
 PERIODE_SUCHZUSATZ = False

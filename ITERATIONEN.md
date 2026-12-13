@@ -66,6 +66,7 @@ Maschinenlesbar: `runs/kennzahlen_alle_laeufe.csv` (wird nach jedem Lauf automat
 | 7 | + Tool periode (nur Hinweis) | 0,32 | 0,26 | 0,64 | 2,18 | 2,10 | 60 % | 95 s | behalten (Korrektheit-Tendenz, kein Schaden) |
 | 8 | + Tool glossar (Definitionen + 3 Zusatz-Chunks) | 0,31 | 0,31 | 0,56 | 2,08 | 2,00 | 33 % | 114 s | nach Daten kein Gewinn (Verhalten −27 pp), bleibt auf Nutzerentscheid an |
 | 9 | + Tool rechner (glossar an) | 0,31 | 0,31 | 0,55 | 1,96 | 1,83 | 27 % | 120 s | vorläufig zurückgenommen (kein Gewinn, Zielkategorie −0,25) |
+| 10 | + Tool rueckfrage (glossar an, rechner aus) | 0,31 | 0,31 | 0,58 | 2,08 | 1,97 | 30 % | 98 s | behalten (Zielfrage 1,75 → 3,00, kein Schaden) |
 
 ## Runden im Detail
 
@@ -316,5 +317,27 @@ Hebel = Summe der fehlenden Judge-Punkte bis zur Note 4 über alle betroffenen F
   liegen über der Schwelle, Korrektheit −0,27 und Semantic Similarity −0,10 knapp darunter. Antworten mit „kein Hinweis in den
   Daten“ nehmen von 7 auf 12 zu (Runde 2 bis 7: 7 bis 8). Einzeln wirkte jede Runde wie Rauschen, zusammen ist es ein Rückschritt. Das 4B-Modell
   verkraftet mehr Hinweise, Chunks und Tool-Regeln schlecht, solange das Retrieval die richtigen Seiten nicht liefert.
-- **Entscheidung:** vorläufig zurückgenommen. Das Tool bleibt im Code und wird nach dem Retrieval-Block erneut getestet. Ob für
-  Runde 10 auch `glossar` pausiert (Basis Runde 7), entscheidet der Nutzer.
+- **Entscheidung:** vorläufig zurückgenommen. Das Tool bleibt im Code und wird nach dem Retrieval-Block erneut getestet. Auf
+  Entscheidung des Nutzers bleibt `glossar` an, `rechner` pausiert. Basis für Runde 10 ist damit Runde 8.
+
+### Runde 10: Tool `rueckfrage` (Nachfragen statt raten)
+- **Adressierte Schwachstelle:** Mehrdeutigkeit und „Rückfrage nötig“. Fehlt der Zeitraum oder die Kennzahl, antwortet das Modell
+  bisher mit „kein Hinweis in den Daten“ oder wählt still eine Auslegung.
+- **Hypothese:** Das Tool gibt dem Modell einen ausdrücklichen Weg zur Rückfrage. Erwartet wird erfülltes Verhalten bei der einen Frage
+  mit erwarteter Rückfrage und weniger falsche Ablehnungen bei Mehrdeutigkeit. Der mögliche Gewinn im Mittelwert ist klein, weil nur
+  eine Frage das Tool verlangt. Risiko: unnötige Rückfragen bei Fragen, die beantwortbar sind.
+- **Änderung:** gegenüber Runde 8 nur `FEATURES["rueckfrage"] = True`: Function Calling mit dem Tool `rueckfrage` und ein Satz im
+  Systemprompt. Ruft das Modell das Tool auf, ist die Rückfrage die Antwort.
+- **Lauf:** `runs/2026-12-13_135350_fixed_bge-m3_k10`
+- **Ergebnis (Runde 8 → 10):** Judge gesamt 2,08 → 2,08 · Korrektheit 2,00 → 1,97 · Vollständigkeit 1,63 → 1,50 · Belegtreue 2,23 → 2,23 ·
+  Verhalten 33 % → 30 % · Semantic Similarity 0,56 → 0,58 · Ø 114 → 98 s. Alles im Rauschen, Retrieval-Kennzahlen unverändert.
+- **Zielfrage erreicht:** E13 („Wie war eigentlich die Marge?“) 1,75 → 3,00, Verhalten erfüllt. Das Modell fragt nach dem Zeitraum,
+  allerdings nicht nach der Art der Marge. Das ist eine einzelne Frage in einem Lauf, also ein Hinweis und kein Beleg.
+- **Treffsicherheit:** 4 Rückfragen, 1 davon verlangt. Die anderen drei (E07, M03, M08) waren laut Dataset unnötig. Sie ersetzen aber nur
+  Ablehnungen: Alle drei Fragen hatten in Runde 8 „kein Hinweis in den Daten“ geliefert. Eine richtige Antwort ging durch das
+  Tool nicht verloren. M08 ist eine Folgefrage, deren Chatverlauf die Pipeline noch nicht nutzt (`chatverlauf` ist aus).
+- **Entscheidung:** behalten. Die Zielkategorie verbessert sich, keine Kennzahl wird über der Schwelle schlechter.
+- **Zwischenbilanz Tool-Block (Runde 5–10):** Aktiv sind `vergleich`, `periode`, `glossar` und `rueckfrage`, `rechner` pausiert. Gegenüber
+  Runde 7 bleiben Vollständigkeit (−0,37) und Verhalten (60 % → 30 %) über der Schwelle schlechter. Der Einbruch begann mit `glossar`
+  in Runde 8 und zeigt sich in allen drei Läufen mit dem Tool (33 %, 27 %, 30 %). Das spricht gegen eine reine Zufallsschwankung.
+  `glossar` bleibt auf Nutzerentscheid aktiv, der Test ohne Zusatz-Chunks ist nach Runde 12 vorgesehen.
