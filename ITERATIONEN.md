@@ -1,8 +1,8 @@
 # Iterationsprotokoll: Optimierung der RAG-Pipeline
 
 Ziel: Die Pipeline Runde für Runde nachvollziehbar verbessern und jede Änderung mit Daten aus dem
-Benchmark gegen das Golden Dataset (v1.3, 30 Fragen) begründen. Ende nach 10 Iterationen oder wenn das
-Dataset vollständig korrekt beantwortet wird.
+Benchmark gegen das Golden Dataset (v1.3, 30 Fragen) begründen. Geplant waren zunächst 10 Iterationen;
+die Serie wurde danach auf 15 Runden erweitert (siehe Rundenplan).
 
 ## Spielregeln
 
@@ -35,8 +35,16 @@ Auswertung jeweils gesamt, je Schwierigkeit, je Prüfdimension, je Quellentyp un
 | 2 | Fixed + bge-m3 | nur Embedding | starker Sprung im Retrieval |
 | 3 | Recursive + bge-m3 | nur Chunking | offen |
 | 4 | spaCy + bge-m3 | nur Chunking | im Vortest (6 Fragen) bestes MRR |
-| 5 | erstes agentisches Tool | gemäß Schwachstellen | gemäß Daten |
-| 6–10 | weitere Optimierungen | je Runde eine | gemäß Daten |
+| 5 | + Tool `vergleich` | Teilsuchen je Zeitraum/Quelle | gemäß Schwachstellen |
+| 6–7 | + Tool `periode` | Zeitbezüge auflösen | gemäß Schwachstellen |
+| 8 | + Tool `glossar` | Fachbegriffe übersetzen | Fachjargon/Abkürzung besser |
+| 9 | + Tool `rechner` | exakte Arithmetik | Berechnung besser |
+| 10 | + Tool `rueckfrage` | Nachfragen bei Mehrdeutigkeit | Verhalten besser |
+| 11 | Hybrid-Suche (BM25 + Vektor) | Retrieval | exakte Begriffe und Zahlen finden |
+| 12 | Reranker (Top 50 → 10) | Retrieval | Goldseiten knapp außerhalb der Top 10 |
+| 13 | Anzahl Chunks k | nur k | mehr Kontext |
+| 14 | anderes LLM | nur Modell | Antwortqualität |
+| 15 | Wiederholung der Endkonfiguration | nichts | Absicherung gegen Rauschen |
 
 Kandidaten ab Runde 5 (Priorität nach Datenlage): Tools (Rechner, Vergleich, Periode, Glossar, Rückfrage),
 Datum/Chatverlauf in den Prompt, Temperatur/Sampling, Systemprompt, k, hybride Suche (BM25 + Vektor),
@@ -56,6 +64,7 @@ Maschinenlesbar: `runs/kennzahlen_alle_laeufe.csv` (wird nach jedem Lauf automat
 | 5 | + Tool vergleich | 0,32 | 0,27 | 0,65 | 2,14 | 1,97 | 60 % | 100 s | behalten (Retrieval +0,05, Prognoseverlauf +0,75) |
 | 6 | + Tool periode (Hinweis + Suchzusatz) | 0,31 | 0,28 | 0,64 | 2,21 | 2,17 | 63 % | 102 s | zurückgenommen (Fakten-Recall −0,10) |
 | 7 | + Tool periode (nur Hinweis) | 0,32 | 0,26 | 0,64 | 2,18 | 2,10 | 60 % | 95 s | behalten (Korrektheit-Tendenz, kein Schaden) |
+| 8 | + Tool glossar (Definitionen + 3 Zusatz-Chunks) | 0,31 | 0,31 | 0,56 | 2,08 | 2,00 | 33 % | 114 s | zurückgenommen (Verhalten −27 pp, Zielkategorie schlechter) |
 
 ## Runden im Detail
 
@@ -248,3 +257,35 @@ Hebel = Summe der fehlenden Judge-Punkte bis zur Note 4 über alle betroffenen F
   Runde 6 ist beseitigt. Die Korrektheit steigt in zwei unabhängigen Läufen gleichgerichtet (+0,20 / +0,13, Mittel +0,17,
   über 1 SE), die Zielkategorie Zeitbezug relativ verbessert sich beide Male. Ohne aufgelöstes Datum sind diese Fragen
   grundsätzlich nicht beantwortbar, das Tool ist dafür die Voraussetzung.
+
+### Runde 8: Tool `glossar` (Fachbegriffe und Synonyme)
+- **Adressierte Schwachstelle:** Fachjargon/Abkürzung. Nutzer schreiben „Marge“, „NCF“, „Headcount“ oder „Cash netto“, die Berichte
+  „operative Umsatzrendite“, „Netto-Cashflow“, „Belegschaft“ oder „Nettoliquidität“. Die Suche trifft dann die falschen Seiten,
+  und das Modell kennt die VW-Abgrenzung des Begriffs nicht.
+- **Hypothese:** Die Fachbegriffe in einer Zusatzsuche heben den Fakten-Recall, die Definitionen im Prompt die Korrektheit bei
+  Fachjargon/Abkürzung und Definition. Erwartet wird ein Plus bei Fragen mit erwartetem Tool `glossar`, sonst keine Veränderung über
+  der Schwelle.
+- **Änderung:** gegenüber Runde 7 nur `FEATURES["glossar"] = True` (`tools.glossar`): Definitionen im Block „Hinweise zur Frage“ und
+  bis zu 3 zusätzliche Chunks aus der Suche „Frage + Fachbegriffe“. Die Chunks kommen zu den k = 10 hinzu und verdrängen nichts
+  (Lehre aus Runde 6). Das Glossar ist allgemein gehalten: Vor dem Lauf wurden drei Muster entfernt, die auf Formulierungen einzelner
+  Testfragen zugeschnitten waren (ein Tippfehler, eine Redewendung, eine Wortschöpfung). „Cash“ löst nur noch als eigenes Wort aus.
+- **Einschränkung:** Mit den Zusatz-Chunks sieht das Modell bis zu 13 statt 10 Chunks. Ein Teil des Effekts kann aus der
+  größeren Kontextmenge kommen.
+- **Lauf:** `runs/2026-12-13_112257_fixed_bge-m3_k10`
+- **Ergebnis (Runde 7 → 8):** Judge gesamt 2,18 → 2,08 (−0,09, im Rauschen) · Korrektheit 2,10 → 2,00 · Vollständigkeit 1,87 → 1,63 ·
+  Belegtreue 2,40 → 2,23 · **Verhalten 60 % → 33 % (−27 pp, über der Schwelle)** · Semantic Similarity 0,64 → 0,56 (knapp unter der
+  Schwelle) · **Context Recall 0,26 → 0,31 (+0,05, über der Schwelle)** · Fakten-Recall 0,46 → 0,47 · Ø 95 → 114 s (über der Schwelle).
+- **Zielkategorie verfehlt:** Fachjargon/Abkürzung −0,38, Fragen mit erwartetem Tool `glossar` −0,44. Keine der vier `glossar`-Fragen
+  gewinnt beim Fakten-Recall.
+- **Ursache, soweit erkennbar:** Die Zusatzsuche trifft das Thema, aber oft das falsche Jahr (E05 fragt nach 9M 2026 und erhält Berichte
+  aus 2024, E04 fragt nach H1 2024 und erhält 2023 und 2025). Goldseiten im Kontext: 17 → 19 von 68, bei bis zu 3 Chunks mehr je Frage.
+  Das Modell zitiert die Zusatz-Chunks nur in 5 von 24 Fällen, denkt länger und antwortet knapper oder lehnt ab (M03). Ob die
+  Definitionen allein helfen oder schaden, trennt diese Runde nicht. Ein Teil der Differenz ist Streuung: E12 verliert 1,00 Punkte,
+  obwohl das Glossar dort gar nicht ausgelöst hat.
+- **Kontrolle des Judges:** Weil zwischen Runde 7 und 8 drei Tage lagen und `sonnet` ein Alias ohne feste Version ist, hat der Judge die
+  Antworten aus Runde 7 erneut bewertet und die aus Runde 8 ein zweites Mal (nur zur Diagnose, die Tabelle zeigt die Originalwerte).
+  Runde 7: gesamt 2,18 → 2,17, Verhalten 60 % → 53 %. Runde 8: 2,08 → 2,10, 33 % → 37 %. Der Judge ist stabil. Mit gleichem
+  Bewertungstag beträgt der Rückgang beim Verhalten 17 bis 20 pp statt 27 pp und liegt damit an der Schwelle, nicht klar darüber.
+- **Entscheidung:** zurückgenommen (Circle Back). Kein Gewinn in der Zielkategorie, dafür schlechteres Verhalten und längere Antwortzeit.
+  Basis für Runde 9 bleibt Runde 7. Das Tool bleibt im Code und wird nach dem Retrieval-Block (Runde 11–12) erneut getestet, dann
+  nur mit Definitionen (`GLOSSAR_EXTRA = 0`) und damit ohne Zusatz-Chunks aus falschen Jahren.

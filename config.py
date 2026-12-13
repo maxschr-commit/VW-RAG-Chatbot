@@ -58,7 +58,7 @@ FEATURES = {
     "datum": False,        # heutiges Datum im Systemprompt
     "chatverlauf": False,  # Verlauf an das Modell + Folgefrage in die Suche
     "periode": True,       # Tool: Zeitbezüge auflösen (Runde 6)
-    "glossar": False,      # Tool: Fachbegriffe/Synonyme → Suchanfrage + Definitionen
+    "glossar": False,      # Tool: Fachbegriffe/Synonyme → Suchanfrage + Definitionen (Runde 8: zurückgenommen, Retest nach Runde 12)
     "vergleich": True,     # Tool: Teilsuchen je Zeitraum / Prognoseverlauf (Runde 5)
     "rechner": False,      # LLM-Tool: exakte Arithmetik (Function Calling)
     "rueckfrage": False,   # LLM-Tool: Rückfrage bei nicht auflösbarer Mehrdeutigkeit
