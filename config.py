@@ -56,7 +56,7 @@ OLLAMA_EMBED_MODELS = {"bge-m3": "bge-m3"}        # Embedding-Name -> Ollama-Mod
 # Alle aus = Baseline. Reihenfolge = Priorität in rag.run(); Begründung je Runde in ITERATIONEN.md.
 FEATURES = {
     "datum": False,        # heutiges Datum im Systemprompt
-    "chatverlauf": False,  # Verlauf an das Modell + Folgefrage in die Suche
+    "chatverlauf": True,   # Verlauf an das Modell + Folgefrage in die Suche
     "periode": True,       # Tool: Zeitbezüge auflösen (Runde 6)
     "glossar": False,      # Tool: Fachbegriffe/Synonyme → Suchanfrage + Definitionen (Runde 8–10 an, ab Runde 11 pausiert)
     "vergleich": True,     # Tool: Teilsuchen je Zeitraum / Prognoseverlauf (Runde 5)

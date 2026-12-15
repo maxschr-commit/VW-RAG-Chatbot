@@ -2,7 +2,7 @@
 
 Ziel: Die Pipeline Runde für Runde nachvollziehbar verbessern und jede Änderung mit Daten aus dem
 Benchmark gegen das Golden Dataset (v1.3, 30 Fragen) begründen. Geplant waren zunächst 10 Iterationen;
-die Serie wurde danach auf 16 Runden erweitert (siehe Rundenplan).
+die Serie wurde danach auf 20 Runden erweitert (siehe Rundenplan).
 
 ## Spielregeln
 
@@ -44,9 +44,15 @@ Auswertung jeweils gesamt, je Schwierigkeit, je Prüfdimension, je Quellentyp un
 | 12 | Reranker (Top 50 → 10) | Retrieval | Goldseiten knapp außerhalb der Top 10 |
 | 13 | Reranker ohne Hybrid-Suche | BM25 aus | Braucht der Reranker die BM25-Kandidaten? |
 | 14 | k = 15 (Basis Runde 12) | 0,43 | 0,52 | 0,68 | 2,43 | 2,47 | 63 % | 117 s | verworfen (Antworten gleich, 29 s langsamer) → k bleibt 10 |
+| 15 | + Chatverlauf | 0,46 | 0,50 | 0,63 | 2,48 | 2,47 | 57 % | 95 s | behalten (M08 1,25 → 4,00, Rest unberührt) |
 | 14 | Anzahl Chunks k | nur k | mehr Kontext |
-| 15 | anderes LLM | nur Modell | Antwortqualität |
-| 16 | Wiederholung der Endkonfiguration | nichts | Absicherung gegen Rauschen |
+| 15 | Chatverlauf | Folgefragen mit Kontext | Folgefrage beantwortbar |
+| 16 | `periode` als Metadatenfilter | gefilterte Teilsuche im passenden Bericht | richtiger Bericht bei Zeitbezug |
+| 17 | Chunk-Überschriften | Bericht, Jahr, Abschnitt vor jedem Chunk (neu indexieren) | Kennzahlentabellen auffindbar |
+| 18 | Auflistungs-Tool | alle Dokumente eines Typs/Jahres | Aufzählungsfragen |
+| (opt.) | Contextual Retrieval | LLM-Kontextsatz je Chunk, gezielt für Tabellenseiten, nur mit Budget | falls Kopfzeilen nicht reichen |
+| 19 | anderes LLM | nur Modell | Antwortqualität |
+| 20 | Wiederholung der Endkonfiguration | nichts | Absicherung gegen Rauschen |
 
 Kandidaten ab Runde 5 (Priorität nach Datenlage): Tools (Rechner, Vergleich, Periode, Glossar, Rückfrage),
 Datum/Chatverlauf in den Prompt, Temperatur/Sampling, Systemprompt, k, hybride Suche (BM25 + Vektor),
@@ -456,3 +462,37 @@ Hebel = Summe der fehlenden Judge-Punkte bis zur Note 4 über alle betroffenen F
   Wie in Runde 9 ist das 4B-Modell der Engpass: Es verwertet zusätzlichen Kontext nicht.
 - **Entscheidung:** verworfen, k bleibt 10. Die Antwortqualität ändert sich nicht, die Antwortzeit steigt über der Schwelle. Mit einem
   stärkeren Modell (Runde 15) kann sich das umkehren, k = 15 wird dann erneut geprüft.
+
+### Zwischenanalyse nach Runde 14: Wo fehlen die Goldseiten?
+Mit Runde 12 liegen 29 von 68 Goldseiten im Kontext, bei 19 von 30 Fragen mindestens eine. 35 der 68 Goldseiten gehören zu nur 6 komplexen
+Fragen (K06 allein 8). Die fehlenden Seiten fallen in fünf Gruppen, daraus ergeben sich die Runden 15–18 (auf Entscheidung des Nutzers vor
+dem Modellwechsel):
+
+| Ursache | Fragen | Runde |
+|---|---|---|
+| Folgefrage ohne Verlauf | M08 | 15 Chatverlauf |
+| richtiger Zeitraum, falscher Bericht | E04, E05, E07, E13, M05, K05 | 16 `periode` als Metadatenfilter |
+| Kennzahlenübersicht (S. 2) als reine Zahlentabelle | E01, K01, M07 | 17 Chunk-Überschriften |
+| Aufzählung über viele Dokumente | K06, Teile von K04 | 18 Auflistungs-Tool |
+| Umgangssprache, Tippfehler | E09, E04 | nach dem Modellwechsel (Frage umformulieren) |
+
+Unabhängig davon nutzt das Modell vorhandene Goldseiten oft falsch (K02, K04, M09) und verwertet zusätzlichen Kontext nicht (Runde 9, 14).
+Das adressiert erst der Modellwechsel.
+
+### Runde 15: Chatverlauf
+- **Adressierte Schwachstelle:** Folgefragen. M08 („Und im Jahr davor?“) ist ohne den vorherigen Dialog nicht verständlich. Die Pipeline
+  ignoriert den Verlauf bisher, das Modell fragt zurück oder lehnt ab.
+- **Hypothese:** Mit dem Verlauf versteht die Pipeline die Folgefrage, in der Suche wie in der Antwort. Erwartet wird eine richtige Antwort
+  bei M08. Die anderen 29 Fragen haben keinen Verlauf und bleiben unberührt, der Gesamteffekt ist also klein (höchstens etwa +0,1).
+  Für den Chat in `app.py` ist der Effekt größer, weil Nutzer dort ständig nachfragen.
+- **Änderung:** gegenüber Runde 12 nur `FEATURES["chatverlauf"] = True`. Die letzte Nutzerfrage wird der Suchanfrage vorangestellt, und der
+  Verlauf geht als Dialog an das Modell. Vortest M08: Die Pipeline erkennt 2023 und antwortet „322,3 Mrd. €“ mit Beleg.
+- **Lauf:** `runs/2026-12-15_123510_fixed_bge-m3_k10`
+- **Ergebnis (Runde 12 → 15):** Judge gesamt 2,46 → 2,48 · Korrektheit 2,47 → 2,47 · Vollständigkeit 2,00 → 1,90 · Belegtreue 2,63 → 2,73 ·
+  Verhalten 67 % → 57 % · Fakten-Recall 0,56 → 0,59 · Ø 88 → 95 s. Alles im Rauschen, wie erwartet.
+- **Zielfrage erreicht:** M08 („Und im Jahr davor?“) 1,25 → 4,00 mit „322,3 Mrd. € [7]“, laut Judge voll erfüllt.
+- **Nebenbefund zur Streuung des LLM:** Bei den anderen 29 Fragen sind die Treffer identisch mit Runde 12, und trotzdem schwanken einzelne
+  Noten stark (E12 3,75 → 1,50 mit einer unnötigen Rückfrage, M04 3,75 → 2,00, dafür E13 +1,00). Das ist allein die Zufallsstreuung von
+  `qwen3:4b` bei Temperatur 0,6. Sie erklärt, warum sich Effekte unter etwa ±0,2 mit 30 Fragen nicht sicher messen lassen.
+- **Entscheidung:** behalten. Die Zielfrage ist gelöst, sonst ändert sich nichts. Im Chat (`app.py`) ist das die wichtigste Verbesserung
+  für Folgefragen.
