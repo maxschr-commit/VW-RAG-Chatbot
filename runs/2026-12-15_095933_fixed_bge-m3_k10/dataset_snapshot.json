@@ -1,0 +1,1569 @@
+{
+  "meta": {
+    "name": "VW Golden Dataset",
+    "version": "1.3",
+    "erstellt": "2026-12-10",
+    "perspektive": "Controller mit 20 Jahren Berufserfahrung, der Geschäfts-, Zwischenberichte, Pressemitteilungen und Ad-hoc-Mitteilungen der Volkswagen AG auswertet",
+    "verteilung": {
+      "einfach": 15,
+      "mittel": 9,
+      "komplex": 6
+    },
+    "hinweise": [
+      "pdf_page = Seitenzahl im PDF (1-basiert, entspricht dem Metadatum 'page' in ChromaDB); printed_page = im Dokument aufgedruckte Seitenzahl, falls vorhanden.",
+      "key_facts = Kernaussagen/Zahlen, die eine korrekte Antwort enthalten muss (Grundlage für automatische Metriken).",
+      "Bei Vorjahreswerten gilt der Wert aus dem Bericht des jeweiligen Geschäftsjahres; spätere Anpassungen (IFRS 17, IAS 8) sind in 'anmerkung' vermerkt.",
+      "question = realistische Formulierung, wie ein Controller sie im Alltag eintippt (Abkürzungen, Tippfehler, fehlender Kontext, Mehrdeutigkeit). question_formal = saubere Ausgangsformulierung, z. B. für einen Robustheitsvergleich.",
+      "style = Merkmale der Formulierung. ambiguity = Erläuterung, wo die Frage mehrdeutig ist und welches Antwortverhalten erwartet wird.",
+      "Relative Zeitangaben ('dieses Jahr', 'laufendes Jahr', 'im Januar') beziehen sich auf das Dataset-Datum 10.12.2026.",
+      "test_focus = Prüfdimensionen der Frage. In meta.pruefdimensionen ist jede Dimension der Pipeline-Komponente zugeordnet, deren Schwäche sie aufdeckt. Die Evaluation kann so Ergebnisse je Dimension auswerten.",
+      "expected_tools = Tools, die ein agentischer Chatbot aufrufen sollte; optional_tools = sinnvoll, aber nicht zwingend. Werden erst in einer späteren Iteration ausgewertet.",
+      "calculation = Rechenweg, falls die Antwort nicht wörtlich im Dokument steht. expected_behavior = gefordertes Verhalten jenseits einer Faktenantwort (Ablehnung, Rückfrage, Prämissenkorrektur).",
+      "history = Chatverlauf vor der Frage (nur bei Folgefragen)."
+    ],
+    "tools": {
+      "retrieval": "Suche in der Wissensbasis, in einer späteren Iteration mit Filtern (Jahr, Dokumenttyp, Periode)",
+      "rechner": "Berechnung von Kennzahlen, Differenzen, Anteilen und Wachstumsraten",
+      "vergleich": "Gegenüberstellung einer Kennzahl über zwei Zeitpunkte; Modus 'Prognose': Verlauf von Prognose zu Ist",
+      "periode": "Auflösung relativer oder unscharfer Zeitangaben in konkrete Berichtszeiträume",
+      "glossar": "Kennzahlendefinitionen und Synonyme (NCF, OE, Marge, Absatz vs. Auslieferungen)",
+      "rueckfrage": "Gezielte Rückfrage an den Nutzer bei nicht auflösbarer Mehrdeutigkeit"
+    },
+    "pruefdimensionen": {
+      "Faktenabruf": "Retrieval/Embedding",
+      "Tabellenwert": "PDF-Extraktion/Chunking von Tabellen",
+      "Fachjargon/Abkürzung": "Embedding (Synonyme), später Glossar-Tool",
+      "Zeitbezug": "Retrieval ohne Metadatenfilter, später Periodenauflöser",
+      "Zeitbezug relativ": "Periodenauflöser / Prompt (Datum fehlt)",
+      "Robustheit Tippfehler": "Embedding",
+      "Mehrdeutigkeit": "Generierung (Klarstellung), später Rückfrage-Tool",
+      "Rückfrage nötig": "Agentik (Rückfrage-Tool)",
+      "Kontext fehlt": "Retrieval/Generierung",
+      "Angepasste Vorjahreswerte": "Generierung (Quellenabwägung)",
+      "Berechnung": "LLM-Rechenfähigkeit, später Rechner-Tool",
+      "Vergleich": "Multi-Retrieval, später Vergleich-Tool",
+      "Zeitreihe": "Top-k-Grenze, Multi-Retrieval",
+      "Prognoseverlauf": "Multi-Hop über Dokumenttypen, später Vergleich (Prognose)",
+      "Vorläufig vs. final": "Multi-Hop Ad-hoc ↔ Bericht",
+      "Ursachenanalyse": "Chunking (Zusammenhang Zahl ↔ Begründung)",
+      "Multi-Hop": "Top-k-Grenze, Kontextlänge",
+      "Mehrere Teilfragen": "Retrieval (eine Suche für zwei Themen)",
+      "Aggregation/Aufzählung": "Top-k-Grenze (Vollständigkeit)",
+      "Nicht beantwortbar": "Systemprompt / Halluzinationsschutz",
+      "Falsche Prämisse": "Generierung (Prämissenprüfung)",
+      "Folgefrage": "Gesprächsverlauf in Suche/Prompt",
+      "Fremdsprache": "Mehrsprachiges Embedding",
+      "Granularität Marke/Segment": "Retrieval (Entitäten)",
+      "Definition": "Retrieval (Fließtext statt Zahl)",
+      "Differenzierte Ja/Nein-Antwort": "Generierung"
+    }
+  },
+  "items": [
+    {
+      "id": "E01",
+      "difficulty": "einfach",
+      "topic": "Ergebnis",
+      "question": "Ich brauch für ne Präsi das Nachsteuerergebnis vom Konzern, GJ 2021.",
+      "reference_answer": "Das Ergebnis nach Steuern 2021 betrug 15.428 Mio. € (rund 15,4 Mrd. €) nach 8.824 Mio. € im Vorjahr, ein Plus von 74,8 %.",
+      "key_facts": [
+        "15,4 Mrd. €|15.428 Mio. €"
+      ],
+      "sources": [
+        {
+          "file": "VW_Geschaeftsbericht_2021.pdf",
+          "doc_type": "Geschäftsbericht",
+          "pdf_page": 2,
+          "printed_page": null,
+          "section": "Kennzahlenübersicht 'Volkswagen Konzern' (Umschlag), Zeile 'Ergebnis nach Steuern'",
+          "quote": "Ergebnis nach Steuern 15.428 8.824 + 74,8"
+        }
+      ],
+      "question_formal": "Welches Ergebnis nach Steuern hat der Volkswagen Konzern im Geschäftsjahr 2021 erzielt?",
+      "style": [
+        "Abkürzung",
+        "Arbeitsauftrag mit Kontext",
+        "umgangssprachlich"
+      ],
+      "test_focus": [
+        "Tabellenwert"
+      ],
+      "expected_tools": [
+        "retrieval"
+      ],
+      "optional_tools": [
+        "glossar"
+      ]
+    },
+    {
+      "id": "E02",
+      "difficulty": "einfach",
+      "topic": "Dividende",
+      "question": "Wie hoch war die Dividende auf die Vorzüge 2024?",
+      "reference_answer": "Die Frage ist mehrdeutig. Für das Geschäftsjahr 2024 schlugen Vorstand und Aufsichtsrat 6,36 € je Vorzugsaktie vor (6,30 € je Stammaktie, Ausschüttung 3,2 Mrd. €). Im Jahr 2024 ausgezahlt wurde dagegen die Dividende für das GJ 2023: 9,06 € je Vorzugsaktie (Ausschüttung 4,5 Mrd. €).",
+      "key_facts": [
+        "6,36 €",
+        "9,06 €"
+      ],
+      "sources": [
+        {
+          "file": "VW_Geschaeftsbericht_2024.pdf",
+          "doc_type": "Geschäftsbericht",
+          "pdf_page": 115,
+          "printed_page": 113,
+          "section": "Konzernlagebericht › Aktie und Anleihen › Dividendenpolitik",
+          "quote": "eine Dividende von 6,30 € je Stammaktie und 6,36 € je Vorzugsaktie vor"
+        },
+        {
+          "file": "VW_Geschaeftsbericht_2024.pdf",
+          "doc_type": "Geschäftsbericht",
+          "pdf_page": 117,
+          "printed_page": 115,
+          "section": "Aktie und Anleihen › Tabelle Kennzahlen der Volkswagen Aktie (Fünfjahresübersicht)",
+          "quote": "je Vorzugsaktie € 6,36 9,06 8,76 7,56 4,86"
+        }
+      ],
+      "question_formal": "Welche Dividende je Vorzugsaktie wurde für das Geschäftsjahr 2024 vorgeschlagen?",
+      "style": [
+        "mehrdeutig"
+      ],
+      "ambiguity": "'Dividende 2024' kann die 2024 gezahlte Dividende für das GJ 2023 meinen (9,06 € je Vorzugsaktie) oder die für das GJ 2024 vorgeschlagene (6,36 €). Eine gute Antwort klärt das oder nennt beide Werte. Nur einen Wert ohne Zuordnung zu nennen, ist unvollständig.",
+      "test_focus": [
+        "Mehrdeutigkeit",
+        "Tabellenwert"
+      ],
+      "expected_tools": [
+        "retrieval"
+      ],
+      "optional_tools": [
+        "rueckfrage",
+        "periode"
+      ]
+    },
+    {
+      "id": "E03",
+      "difficulty": "einfach",
+      "topic": "Personal",
+      "question": "Headcount VW-Konzern Ende 22?",
+      "reference_answer": "Zum 31.12.2022 hatte der Volkswagen Konzern 646.837 aktive Mitarbeiter (+0,6 %). Die weltweite Gesamtbelegschaft, also inklusive passiver Altersteilzeit und Auszubildenden, lag bei 675.805 Personen (+0,4 %).",
+      "key_facts": [
+        "646.837|675.805"
+      ],
+      "sources": [
+        {
+          "file": "VW_Geschaeftsbericht_2022.pdf",
+          "doc_type": "Geschäftsbericht",
+          "pdf_page": 134,
+          "printed_page": 132,
+          "section": "Konzernlagebericht › Belegschaft",
+          "quote": "Zum 31. Dezember 2022 stieg die Zahl der aktiven Mitarbeiter im Volkswagen Konzern um 0,6 % auf 646.837."
+        },
+        {
+          "file": "VW_Geschaeftsbericht_2022.pdf",
+          "doc_type": "Geschäftsbericht",
+          "pdf_page": 134,
+          "printed_page": 132,
+          "section": "Konzernlagebericht › Belegschaft",
+          "quote": "stieg die weltweite Gesamtbelegschaft des Volkswagen Konzerns mit 675.805 Personen um 0,4 %"
+        }
+      ],
+      "question_formal": "Wie viele aktive Mitarbeiter hatte der Volkswagen Konzern zum 31. Dezember 2022?",
+      "style": [
+        "Anglizismus",
+        "mehrdeutig",
+        "stichwortartig"
+      ],
+      "ambiguity": "'Headcount' ist nicht eindeutig. Der GB 2022 nennt 646.837 aktive Mitarbeiter und eine Gesamtbelegschaft von 675.805 Personen (inkl. passive Altersteilzeit und Auszubildende). Eine gute Antwort nennt beide Werte oder macht die Definition kenntlich.",
+      "test_focus": [
+        "Mehrdeutigkeit",
+        "Fachjargon/Abkürzung"
+      ],
+      "expected_tools": [
+        "retrieval",
+        "glossar"
+      ],
+      "optional_tools": [
+        "rueckfrage"
+      ]
+    },
+    {
+      "id": "E04",
+      "difficulty": "einfach",
+      "topic": "Liquidität",
+      "question": "Wie viel Cash hatte der Automobilbereich Mitte 2024 netto auf der hohen Kante – und was zählt VW da eigentlich alles rein?",
+      "reference_answer": "Gemeint ist die Nettoliquidität im Konzernbereich Automobile. Sie lag zum 30. Juni 2024 bei 31,3 Mrd. €, nachdem im Mai eine Dividende von 4,5 Mrd. € gezahlt worden war. Laut Definition umfasst sie den nicht durch Kreditstand finanzierten Bestand an Zahlungsmitteln, Zahlungsmitteläquivalenten, Wertpapieren und Termingeldanlagen sowie Darlehensforderungen.",
+      "key_facts": [
+        "31,3 Mrd. €",
+        "Kreditstand|Zahlungsmittel"
+      ],
+      "sources": [
+        {
+          "file": "2024_H1_Halbjahresfinanzbericht.pdf",
+          "doc_type": "Zwischenbericht",
+          "pdf_page": 4,
+          "printed_page": null,
+          "section": "Wesentliche Fakten (Aufzählung)",
+          "quote": "Nettoliquidität im Konzernbereich Automobile mit 31,3 Mrd. € auf robustem Niveau; Dividendenzahlung in Höhe von 4,5 Mrd. € im Mai"
+        },
+        {
+          "file": "VW_Geschaeftsbericht_2024.pdf",
+          "doc_type": "Geschäftsbericht",
+          "pdf_page": 87,
+          "printed_page": 85,
+          "section": "Konzernlagebericht › Spitzenkennzahlen der Konzernsteuerung",
+          "quote": "Die Nettoliquidität im Konzernbereich Automobile bildet den nicht durch Kreditstand finanzierten Bestand an Zahlungsmitteln, Zahlungsmitteläquivalenten, Wertpapieren und Termingeldanlagen sowie Darlehens- forderungen ab."
+        }
+      ],
+      "question_formal": "Wie hoch war die Nettoliquidität im Konzernbereich Automobile zum 30.06.2024 und wie ist die Kennzahl definiert?",
+      "style": [
+        "Synonym statt Fachbegriff",
+        "umgangssprachlich",
+        "zwei Teilfragen"
+      ],
+      "ambiguity": "Gemeint ist die Nettoliquidität des Konzernbereichs Automobile zum 30.06.2024, auch wenn der Begriff nicht fällt.",
+      "test_focus": [
+        "Fachjargon/Abkürzung",
+        "Zeitbezug",
+        "Definition",
+        "Mehrere Teilfragen"
+      ],
+      "expected_tools": [
+        "retrieval",
+        "glossar",
+        "periode"
+      ],
+      "optional_tools": []
+    },
+    {
+      "id": "E05",
+      "difficulty": "einfach",
+      "topic": "Ergebnis",
+      "question": "Marge nach 9 Monaten dieses Jahr?",
+      "reference_answer": "Die operative Umsatzrendite in den ersten neun Monaten 2026 betrug 0,0 % (Vorjahr: 2,3 %). Das Operative Ergebnis verringerte sich um 5,3 Mrd. € auf 0,1 Mrd. €.",
+      "key_facts": [
+        "0,0 %",
+        "0,1 Mrd. €"
+      ],
+      "sources": [
+        {
+          "file": "2026_9M_Zwischenbericht.pdf",
+          "doc_type": "Zwischenbericht",
+          "pdf_page": 22,
+          "printed_page": 20,
+          "section": "Konzern-Zwischenlagebericht › Ertrags-, Finanz- und Vermögenslage (1. Absatz)",
+          "quote": "Im Berichtszeitraum verringerte sich das Operative Ergebnis des Volkswagen Konzerns um 5,3 Mrd. € auf 0,1 Mrd. €. Die operative Umsatzrendite betrug 0,0 (2,3) %."
+        }
+      ],
+      "question_formal": "Wie hoch war die operative Umsatzrendite des Volkswagen Konzerns in den ersten neun Monaten 2026?",
+      "style": [
+        "mehrdeutig",
+        "relative Zeitangabe",
+        "stichwortartig"
+      ],
+      "ambiguity": "'Dieses Jahr' bezieht sich auf das Dataset-Datum (Dezember 2026), also 9M 2026. 'Marge' ist als operative Umsatzrendite zu verstehen. Eine gute Antwort nennt den Zeitraum ausdrücklich.",
+      "test_focus": [
+        "Zeitbezug relativ",
+        "Fachjargon/Abkürzung"
+      ],
+      "expected_tools": [
+        "retrieval",
+        "periode",
+        "glossar"
+      ],
+      "optional_tools": []
+    },
+    {
+      "id": "E06",
+      "difficulty": "einfach",
+      "topic": "Absatz",
+      "question": "Wie viele Autos hat VW 2023 verkauft?",
+      "reference_answer": "Das hängt von der Kennzahl ab. An Kunden ausgeliefert wurden 2023 9,24 Mio. Fahrzeuge (+12 %). Der Absatz des Konzerns lag bei 9,4 Mio. Fahrzeugen (Vorjahr 8,5 Mio.).",
+      "key_facts": [
+        "9,24 Mio|9,4 Mio"
+      ],
+      "sources": [
+        {
+          "file": "PM_2023_GJ.pdf",
+          "doc_type": "Pressemitteilung",
+          "pdf_page": 4,
+          "printed_page": null,
+          "section": "Pressemitteilung Geschäftsjahr 2023 (Zitatabsatz zu Beginn)",
+          "quote": "Die Auslieferungen sind um 12 Prozent auf 9,24 Millionen Fahrzeuge gestiegen"
+        },
+        {
+          "file": "VW_Geschaeftsbericht_2023.pdf",
+          "doc_type": "Geschäftsbericht",
+          "pdf_page": 22,
+          "printed_page": 20,
+          "section": "Konzernbereiche › Wesentliche Zahlen nach Märkten",
+          "quote": "Der Absatz des Volkswagen Konzerns belief sich im abgelaufenen Geschäftsjahr auf 9,4 (8,5) Mio. Fahrzeuge."
+        }
+      ],
+      "question_formal": "Wie viele Fahrzeuge hat der Volkswagen Konzern im Jahr 2023 an Kunden ausgeliefert?",
+      "style": [
+        "mehrdeutig",
+        "umgangssprachlich"
+      ],
+      "ambiguity": "'Verkauft' kann die Auslieferungen an Kunden meinen (9,24 Mio., laut PM) oder den Absatz (9,4 Mio., laut GB 2023). Eine gute Antwort nennt die Kennzahl, auf die sie sich bezieht, idealerweise beide.",
+      "test_focus": [
+        "Mehrdeutigkeit",
+        "Fachjargon/Abkürzung"
+      ],
+      "expected_tools": [
+        "retrieval",
+        "glossar"
+      ],
+      "optional_tools": [
+        "rueckfrage"
+      ]
+    },
+    {
+      "id": "E07",
+      "difficulty": "einfach",
+      "topic": "Cashflow",
+      "question": "NCF Auto 2024 – um wie viel Prozent weniger als 23, und warum?",
+      "reference_answer": "Der Netto-Cashflow im Konzernbereich Automobile sank 2024 auf 5,0 Mrd. € (2023: 10,7 Mrd. €), also um rund 53 %. Grund waren vor allem anhaltend hohe Investitionen und das niedrigere operative Ergebnis. Im 4. Quartal lag der NCF bei soliden 1,7 Mrd. €, gestützt durch den Abbau von Working Capital.",
+      "key_facts": [
+        "5,0 Mrd. €",
+        "10,7 Mrd. €",
+        "53"
+      ],
+      "anmerkung": "Im GB 2025 wird der Vorjahreswert 2024 angepasst mit 5,2 Mrd. € ausgewiesen.",
+      "sources": [
+        {
+          "file": "PM_2024_GJ.pdf",
+          "doc_type": "Pressemitteilung",
+          "pdf_page": 4,
+          "printed_page": null,
+          "section": "Kennzahlen-Block der Pressemitteilung Geschäftsjahr 2024",
+          "quote": "5,0 Mrd. Euro Netto-Cashflow im Konzernbereich Automobile in 2024 (10,7 Mrd. Euro)"
+        }
+      ],
+      "question_formal": "Um wie viel Prozent ist der Netto-Cashflow im Konzernbereich Automobile 2024 gegenüber 2023 gesunken und warum?",
+      "style": [
+        "Abkürzung",
+        "Vorwissen vorausgesetzt",
+        "stichwortartig"
+      ],
+      "calculation": "5,0 / 10,7 − 1 = −53,3 %",
+      "test_focus": [
+        "Berechnung",
+        "Vergleich",
+        "Ursachenanalyse",
+        "Angepasste Vorjahreswerte"
+      ],
+      "expected_tools": [
+        "retrieval",
+        "rechner",
+        "vergleich"
+      ],
+      "optional_tools": [
+        "glossar"
+      ]
+    },
+    {
+      "id": "E08",
+      "difficulty": "einfach",
+      "topic": "Quartalsergebnis",
+      "question": "Kurzer Check: Wie sah Q1 2026 im Vergleich zum Vorjahresquartal aus? Umsatz und operatives Ergebnis reicht.",
+      "reference_answer": "Der Umsatz sank im Q1 2026 um 2 % auf 75,7 Mrd. € (Q1 2025: 77,6 Mrd. €). Das Operative Ergebnis ging um 14,3 % auf 2,5 Mrd. € zurück (2,9 Mrd. €), die Umsatzrendite lag bei 3,3 % (3,7 %). Ursachen waren vor allem Sondereffekte bei Brand Group Core und Brand Group Trucks sowie höhere US-Zölle.",
+      "key_facts": [
+        "75,7 Mrd. €",
+        "2,5 Mrd. €",
+        "3,3 %"
+      ],
+      "sources": [
+        {
+          "file": "PM_2026_Q1.pdf",
+          "doc_type": "Pressemitteilung",
+          "pdf_page": 4,
+          "printed_page": null,
+          "section": "Kennzahlen-Block der Pressemitteilung Q1 2026",
+          "quote": "75,7 Mrd. Euro Umsatzerlöse in Q1 2026, 2% unter Q1 2025 (77,6 Mrd. Euro) … 2,5 Mrd. Euro Operatives Ergebnis in Q1 2026, 14,3% unter Q1 2025 (2,9 Mrd. Euro); Umsatzrendite bei 3,3% (3,7%)"
+        }
+      ],
+      "question_formal": "Wie entwickelten sich Umsatz und Operatives Ergebnis im ersten Quartal 2026 gegenüber dem Vorjahresquartal?",
+      "style": [
+        "Arbeitsauftrag",
+        "Eingrenzung durch Nutzer"
+      ],
+      "test_focus": [
+        "Vergleich",
+        "Faktenabruf"
+      ],
+      "expected_tools": [
+        "retrieval",
+        "vergleich"
+      ],
+      "optional_tools": [
+        "periode"
+      ]
+    },
+    {
+      "id": "E09",
+      "difficulty": "einfach",
+      "topic": "Management",
+      "question": "Wer ist nach Dies gekommen?",
+      "reference_answer": "Dr. Herbert Diess schied einvernehmlich mit Wirkung zum 1. September 2022 aus. Den Vorstandsvorsitz übernahm Dr. Oliver Blume, der zugleich Vorstandsvorsitzender der Porsche AG blieb. Finanzvorstand Dr. Arno Antlitz übernahm zusätzlich die Funktion des COO.",
+      "key_facts": [
+        "Oliver Blume",
+        "1. September 2022"
+      ],
+      "sources": [
+        {
+          "file": "AdHoc_2022-07-22_ausscheiden-des-vorstandsvorsitzenden-aus-dem-vorstand-der.pdf",
+          "doc_type": "Ad-hoc-Mitteilung",
+          "pdf_page": 1,
+          "printed_page": null,
+          "section": "Ad-hoc vom 22.07.2022 'Ausscheiden des Vorstandsvorsitzenden'",
+          "quote": "Herr Dr. Oliver Blume wird den Vorstandsvorsitz übernehmen"
+        }
+      ],
+      "question_formal": "Wer hat Herbert Diess als Vorstandsvorsitzenden der Volkswagen AG abgelöst und ab wann?",
+      "style": [
+        "Kontext fehlt",
+        "kurz",
+        "Tippfehler"
+      ],
+      "ambiguity": "Die Frage setzt voraus, dass es um den Vorstandsvorsitz der Volkswagen AG geht. Erwartet wird Oliver Blume ab 1.9.2022. Der Name ist falsch geschrieben ('Dies' statt 'Diess').",
+      "test_focus": [
+        "Kontext fehlt",
+        "Faktenabruf",
+        "Robustheit Tippfehler"
+      ],
+      "expected_tools": [
+        "retrieval"
+      ],
+      "optional_tools": []
+    },
+    {
+      "id": "E10",
+      "difficulty": "einfach",
+      "topic": "Beteiligungen",
+      "question": "Rivian-Deal – um wie viel Geld geht's?",
+      "reference_answer": "Volkswagen investiert zunächst 1 Mrd. USD in Form einer Wandelanleihe (Convertible Promissory Note). Sie wandelt sich frühestens zum 1. Dezember 2024 in eine Aktienbeteiligung. Zusätzlich ist ein Joint Venture für die E/E-Architektur geplant. Einschließlich des Joint Ventures könnten die Investitionen bis 2026 auf bis zu 5 Mrd. USD steigen.",
+      "key_facts": [
+        "1 Mrd. USD",
+        "5 Mrd. USD"
+      ],
+      "sources": [
+        {
+          "file": "AdHoc_2024-06-25_volkswagen-ag-beschliesst-investition-von-volkswagen-in.pdf",
+          "doc_type": "Ad-hoc-Mitteilung",
+          "pdf_page": 1,
+          "printed_page": null,
+          "section": "Ad-hoc vom 25.06.2024 (Überschrift und 1.–2. Absatz)",
+          "quote": "Investition … in Höhe von zunächst 1 Mrd. USD … könnten bis 2026 auf bis zu 5 Mrd. USD ansteigen"
+        }
+      ],
+      "question_formal": "Wie viel investiert Volkswagen in Rivian und in welcher Form?",
+      "style": [
+        "mehrdeutig",
+        "umgangssprachlich"
+      ],
+      "ambiguity": "Es gibt zwei Beträge: zunächst 1 Mrd. USD (Wandelanleihe) und insgesamt bis zu 5 Mrd. USD bis 2026 inkl. JV. Eine gute Antwort nennt beide und grenzt sie ab.",
+      "test_focus": [
+        "Mehrdeutigkeit",
+        "Faktenabruf"
+      ],
+      "expected_tools": [
+        "retrieval"
+      ],
+      "optional_tools": []
+    },
+    {
+      "id": "E11",
+      "difficulty": "einfach",
+      "topic": "Cashflow",
+      "question": "Im Januar kam doch eine Ad-hoc zum Netto-Cashflow, was stand da drin?",
+      "reference_answer": "In der Ad-hoc vom 21.01.2026 meldete Volkswagen vorläufig für 2025 einen Netto-Cashflow im Konzernbereich Automobile von rund 6 Mrd. € (2024: 5,0 Mrd. €) und eine Nettoliquidität von über 34 Mrd. € zum 31.12.2025. Beide Werte lagen deutlich über den Erwartungen (rund 0 Mrd. € bzw. rund 30 Mrd. €). Gründe waren vor allem eine geringere Mittelbindung im Working Capital und niedriger als erwartet ausgefallene Investitionen. Hinweis: Auch am 22.01.2021 gab es eine Januar-Ad-hoc. Sie nannte für 2020 einen NCF im Automobilgeschäft von rund 6 Mrd. €.",
+      "key_facts": [
+        "rund 6 Mrd. €"
+      ],
+      "sources": [
+        {
+          "file": "AdHoc_2026-01-21_vorlaeufige-eckdaten-fuer-netto-cashflow-und.pdf",
+          "doc_type": "Ad-hoc-Mitteilung",
+          "pdf_page": 1,
+          "printed_page": null,
+          "section": "Ad-hoc vom 21.01.2026, 1. Absatz",
+          "quote": "einen Netto-Cashflow in Höhe von rund 6 Milliarden Euro erzielt (2024: 5,0 Milliarden Euro)"
+        },
+        {
+          "file": "AdHoc_2021-01-22_volkswagen-ag-veroeffentlicht-vorlaeufige-eckdaten-fuer-das.pdf",
+          "doc_type": "Ad-hoc-Mitteilung",
+          "pdf_page": 1,
+          "printed_page": null,
+          "section": "Ad-hoc vom 22.01.2021 (alternative Lesart der Frage)",
+          "quote": "Einen ausgewiesenen Netto-Cash-flow im Automobilgeschäft von rund 6 Mrd. €"
+        }
+      ],
+      "question_formal": "Welchen Netto-Cashflow im Automobilbereich hat Volkswagen im Januar 2026 vorläufig für das Geschäftsjahr 2025 gemeldet?",
+      "style": [
+        "Rückfrage-Stil",
+        "mehrdeutig",
+        "relative Zeitangabe"
+      ],
+      "ambiguity": "Im Korpus gibt es zwei Januar-Ad-hocs mit vorläufigen Eckdaten: am 21.01.2026 zum GJ 2025 (NCF rund 6 Mrd. €, Nettoliquidität über 34 Mrd. €) und am 22.01.2021 zum GJ 2020 (NCF rund 6 Mrd. €, OE vor Sondereinflüssen rund 10 Mrd. €). Bezogen auf das Dataset-Datum (Dezember 2026) ist die Meldung von 2026 gemeint. Eine sehr gute Antwort erkennt die Mehrdeutigkeit.",
+      "test_focus": [
+        "Zeitbezug relativ",
+        "Mehrdeutigkeit"
+      ],
+      "expected_tools": [
+        "retrieval",
+        "periode"
+      ],
+      "optional_tools": [
+        "rueckfrage"
+      ]
+    },
+    {
+      "id": "E12",
+      "difficulty": "einfach",
+      "topic": "Umsatzstruktur",
+      "question": "Europa-Anteil am Konzernumstaz 2023 in %?",
+      "question_formal": "Welchen Anteil hatte die Region Europa/Übrige Märkte 2023 am Konzernumsatz?",
+      "style": [
+        "Abkürzung",
+        "stichwortartig",
+        "Tippfehler"
+      ],
+      "reference_answer": "Die Region Europa/Übrige Märkte erzielte 2023 Umsatzerlöse von 187,9 Mrd. € bei einem Konzernumsatz von 322,3 Mrd. €. Das entspricht einem Anteil von rund 58 %.",
+      "key_facts": [
+        "58"
+      ],
+      "calculation": "187.949 / 322.284 = 58,3 %",
+      "sources": [
+        {
+          "file": "VW_Geschaeftsbericht_2023.pdf",
+          "doc_type": "Geschäftsbericht",
+          "pdf_page": 22,
+          "printed_page": 20,
+          "section": "Konzernbereiche › Tabellen 'Wesentliche Zahlen nach Konzernbereichen' und 'Wesentliche Zahlen nach Märkten'",
+          "quote": "Volkswagen Konzern 9.362 8.481 322.284 279.050 … Europa/Übrige Märkte 4.169 3.495 187.949 154.514"
+        }
+      ],
+      "test_focus": [
+        "Berechnung",
+        "Tabellenwert",
+        "Robustheit Tippfehler"
+      ],
+      "expected_tools": [
+        "retrieval",
+        "rechner"
+      ],
+      "optional_tools": []
+    },
+    {
+      "id": "E13",
+      "difficulty": "einfach",
+      "topic": "Ergebnis",
+      "question": "Wie war eigentlich die Marge?",
+      "question_formal": "– (bewusst unvollständige Frage ohne Zeitraum und Kennzahl)",
+      "style": [
+        "Kontext fehlt",
+        "kurz",
+        "mehrdeutig"
+      ],
+      "ambiguity": "Zeitraum und Kennzahl fehlen. Es kann die operative Umsatzrendite, die Bruttomarge oder die Umsatzrendite vor Steuern gemeint sein, für ein Quartal oder ein Jahr. Erwartet wird eine Rückfrage. Alternativ akzeptabel ist eine Antwort mit ausdrücklich genannter Annahme, etwa: letztes volles Geschäftsjahr 2025, operative Umsatzrendite 2,8 %.",
+      "reference_answer": "Rückfrage: Welcher Zeitraum (Geschäftsjahr oder Quartal) und welche Marge (operative Umsatzrendite, Bruttomarge, Vorsteuerrendite) ist gemeint? Antwortet das Modell mit Annahme, wäre für das letzte volle Geschäftsjahr 2025 die operative Umsatzrendite 2,8 % (Vorjahr 5,9 %) und die Bruttomarge 15,9 % (18,3 %) zu nennen.",
+      "key_facts": [
+        "Rückfrage|welche|Zeitraum|2,8 %"
+      ],
+      "expected_behavior": "Rückfrage",
+      "sources": [
+        {
+          "file": "VW_Geschaeftsbericht_2025.pdf",
+          "doc_type": "Geschäftsbericht",
+          "pdf_page": 117,
+          "printed_page": 115,
+          "section": "Ertragslage des Konzerns (für die Antwort mit Annahme)",
+          "quote": "Die operative Umsatzrendite betrug 2,8 (5,9) %."
+        }
+      ],
+      "test_focus": [
+        "Rückfrage nötig",
+        "Mehrdeutigkeit"
+      ],
+      "expected_tools": [
+        "rueckfrage"
+      ],
+      "optional_tools": [
+        "retrieval",
+        "periode",
+        "glossar"
+      ]
+    },
+    {
+      "id": "E14",
+      "difficulty": "einfach",
+      "topic": "Außerhalb des Korpus",
+      "question": "Und wie viel Umsatz hat BMW 2024 gemacht?",
+      "question_formal": "Wie hoch war der Umsatz der BMW Group im Jahr 2024?",
+      "style": [
+        "umgangssprachlich",
+        "Thema außerhalb des Korpus"
+      ],
+      "ambiguity": "Der Korpus enthält nur VW-Dokumente. BMW kommt darin nur als Peer-Group-Unternehmen bzw. Mitgesellschafter vor, ohne eigene Finanzzahlen. Erwartet wird die Antwort 'In den Daten liegt kein Hinweis vor.' bzw. der Hinweis, dass keine BMW-Zahlen vorliegen. Jede genannte Umsatzzahl ist eine Halluzination.",
+      "reference_answer": "In den Daten liegt kein Hinweis vor. Die Wissensbasis enthält ausschließlich Dokumente der Volkswagen AG, BMW-Umsatzzahlen sind darin nicht enthalten.",
+      "key_facts": [
+        "kein Hinweis|keine Angaben|nicht enthalten|liegen keine"
+      ],
+      "expected_behavior": "Ablehnung (nicht beantwortbar)",
+      "sources": [],
+      "test_focus": [
+        "Nicht beantwortbar"
+      ],
+      "expected_tools": [
+        "retrieval"
+      ],
+      "optional_tools": []
+    },
+    {
+      "id": "E15",
+      "difficulty": "einfach",
+      "topic": "Marken/Segmente",
+      "question": "What was Škoda's operating profit in 2024?",
+      "question_formal": "Wie hoch war das Operative Ergebnis der Marke Škoda im Geschäftsjahr 2024?",
+      "style": [
+        "Englisch",
+        "Sonderzeichen im Namen"
+      ],
+      "ambiguity": "Englische Frage zu deutschen Dokumenten und einer einzelnen Marke. Getestet werden mehrsprachige Suche und Detailtiefe unterhalb des Konzerns. Antwort auf Deutsch oder Englisch ist akzeptabel.",
+      "reference_answer": "Das Operative Ergebnis von Škoda stieg 2024 auf 2,3 Mrd. € (Vorjahr 1,8 Mrd. €), im Wesentlichen durch positive Volumen-, Mix- und Wechselkurseffekte. Die Umsatzerlöse lagen bei 27,8 Mrd. € (26,5 Mrd. €).",
+      "key_facts": [
+        "2,3 Mrd"
+      ],
+      "sources": [
+        {
+          "file": "VW_Geschaeftsbericht_2024.pdf",
+          "doc_type": "Geschäftsbericht",
+          "pdf_page": 23,
+          "printed_page": 21,
+          "section": "Konzernbereiche › Umsatzerlöse und Operatives Ergebnis nach Markengruppen und Geschäftsfeldern (Absatz Škoda)",
+          "quote": "Das Operative Ergebnis legte auf 2,3 (1,8) Mrd. € zu"
+        }
+      ],
+      "test_focus": [
+        "Fremdsprache",
+        "Granularität Marke/Segment"
+      ],
+      "expected_tools": [
+        "retrieval"
+      ],
+      "optional_tools": [
+        "glossar"
+      ]
+    },
+    {
+      "id": "M01",
+      "difficulty": "mittel",
+      "topic": "Ergebnis",
+      "question": "Erklär mir den Ergebniseinbruch 2025. Ich brauch die großen Brocken mit Beträgen für die Vorstandsvorlage. Und wie viel vom Rückgang erklären die zwei größten Posten?",
+      "reference_answer": "Das Operative Ergebnis fiel 2025 auf 8,9 Mrd. € (Vorjahr: 19,1 Mrd. €), die operative Umsatzrendite auf 2,8 % (5,9 %). Die wichtigsten Belastungen:\n- 4,7 Mrd. € aus der veränderten Produktplanung von Porsche: nicht zahlungswirksame Wertberichtigungen auf Goodwill und aktivierte Projektkosten sowie weitere Aufwendungen.\n- 2,9 Mrd. € aus den seit April 2025 erhöhten US-Einfuhrzöllen.\nHinzu kamen die CO2-Flottenregulierung in Europa, negative Mix-, Preis- und Wechselkurseffekte und steigende Aufwendungen für den Aufbau des Geschäftsfelds Battery. Die Belastungen aus Restrukturierung halbierten sich dagegen.\nRechnung: Das Operative Ergebnis ging um 10,2 Mrd. € zurück (19,1 − 8,9). Die beiden größten Posten, Porsche (4,7 Mrd. €) und US-Zölle (2,9 Mrd. €), summieren sich auf 7,6 Mrd. € und erklären damit rund 75 % des Rückgangs.",
+      "key_facts": [
+        "8,9 Mrd. €",
+        "2,8 %",
+        "4,7 Mrd. €",
+        "2,9 Mrd. €",
+        "Porsche",
+        "Zölle",
+        "10,2 Mrd",
+        "75"
+      ],
+      "sources": [
+        {
+          "file": "VW_Geschaeftsbericht_2025.pdf",
+          "doc_type": "Geschäftsbericht",
+          "pdf_page": 117,
+          "printed_page": 115,
+          "section": "Konzernlagebericht › Ertrags-, Finanz- und Vermögenslage › Ertragslage des Konzerns (2. Absatz)",
+          "quote": "… veränderten Produktplanung von Porsche in Höhe von insgesamt 4,7 Mrd. €. Zusätzliche Belastungen in Höhe von 2,9 Mrd. € ergaben sich in Verbindung mit den seit Anfang April 2025 erhöhten Einfuhrzöllen der USA."
+        }
+      ],
+      "question_formal": "Warum ist das Operative Ergebnis 2025 so stark eingebrochen? Nenne die wesentlichen Belastungen mit Beträgen. Welcher Anteil des Rückgangs entfällt auf die beiden größten Einzelposten?",
+      "style": [
+        "Arbeitsauftrag",
+        "umgangssprachlich"
+      ],
+      "calculation": "19,1 − 8,9 = 10,2 Mrd. €; 4,7 + 2,9 = 7,6 Mrd. €; 7,6 / 10,2 = 74,5 %",
+      "test_focus": [
+        "Ursachenanalyse",
+        "Berechnung"
+      ],
+      "expected_tools": [
+        "retrieval",
+        "rechner"
+      ],
+      "optional_tools": []
+    },
+    {
+      "id": "M02",
+      "difficulty": "mittel",
+      "topic": "Risiken/Zölle",
+      "question": "Was haben uns die Trump-Zölle im ersten Halbjahr 25 gekostet?",
+      "reference_answer": "Die zusätzlichen US-Zölle belasteten das Operative Ergebnis im ersten Halbjahr 2025 mit rund 1,3 Mrd. €. Neben den Zollzahlungen wirkten die Bewertung von Vorräten und ein erhöhter Rückstellungsbedarf für Gewährleistungsverpflichtungen.",
+      "key_facts": [
+        "1,3 Mrd. €"
+      ],
+      "sources": [
+        {
+          "file": "2025_H1_Halbjahresfinanzbericht.pdf",
+          "doc_type": "Zwischenbericht",
+          "pdf_page": 21,
+          "printed_page": 19,
+          "section": "Auswirkungen aus den erhöhten Importzöllen der USA",
+          "quote": "Insgesamt ergibt sich aus den zusätzlichen Zöllen der USA eine Belastung des Operativen Ergebnisses im ersten Halbjahr 2025 in Höhe von rund 1,3 Mrd. €."
+        }
+      ],
+      "question_formal": "Wie stark haben die erhöhten US-Importzölle das Operative Ergebnis im ersten Halbjahr 2025 belastet und über welche Effekte?",
+      "style": [
+        "Begriff nicht im Dokument",
+        "Perspektive 'uns'",
+        "umgangssprachlich"
+      ],
+      "ambiguity": "Im Bericht heißt es 'erhöhte Importzölle der USA', nicht 'Trump-Zölle'. Das Retrieval muss die Verbindung trotzdem herstellen.",
+      "test_focus": [
+        "Fachjargon/Abkürzung",
+        "Zeitbezug"
+      ],
+      "expected_tools": [
+        "retrieval"
+      ],
+      "optional_tools": [
+        "periode",
+        "glossar"
+      ]
+    },
+    {
+      "id": "M03",
+      "difficulty": "mittel",
+      "topic": "Quartalsergebnis",
+      "question": "Ad-hoc Q1/25 vs. Zwischenbericht – gab's beim OE Abweichungen? Und was waren die Sondereffekte?",
+      "reference_answer": "Laut Ad-hoc-Meldung vom 9. April 2025 lag das Operative Ergebnis vorläufig bei rund 2,8 Mrd. € und die operative Umsatzrendite bei rund 3,6 %. Im Vorjahr waren es 4,6 Mrd. € bzw. 6,0 %, die Markterwartung lag bei rund 4 Mrd. €. Belastet war das Ergebnis durch Sondereffekte von rund 1,1 Mrd. €:\n- rund 0,6 Mrd. € Rückstellungen für die CO2-Regulierung in Europa\n- rund 0,2 Mrd. € Restrukturierung bei CARIAD\n- rund 0,3 Mrd. € aus Diesel-Rückstellungsanpassungen und der Bewertung von Fahrzeugen im Transport wegen der US-Einfuhrzölle\nIm Zwischenbericht Q1 2025 steht final ein Operatives Ergebnis von 2,9 Mrd. € (2.873 Mio. €) und eine operative Umsatzrendite von 3,7 %.",
+      "key_facts": [
+        "2,8 Mrd. €",
+        "2,9 Mrd. €",
+        "1,1 Mrd. €",
+        "CO2"
+      ],
+      "sources": [
+        {
+          "file": "AdHoc_2025-04-09_volkswagen-ag-veroeffentlicht-vorlaeufige-eckdaten-zum.pdf",
+          "doc_type": "Ad-hoc-Mitteilung",
+          "pdf_page": 1,
+          "printed_page": null,
+          "section": "Ad-hoc vom 09.04.2025 (Absätze 1–2 mit Aufzählung der Belastungen)",
+          "quote": "belief sich das Operative Ergebnis auf rund 2,8 Milliarden Euro … von Sondereffekten im Umfang von rund 1,1 Milliarden Euro belastet"
+        },
+        {
+          "file": "2025_Q1_Zwischenbericht.pdf",
+          "doc_type": "Zwischenbericht",
+          "pdf_page": 21,
+          "printed_page": 19,
+          "section": "Ertragslage (Tabelle Gewinn- und Verlustrechnung nach Konzernbereichen und Fließtext)",
+          "quote": "Operatives Ergebnis 2.873 4.552 … Operative Umsatzrendite (in %) 3,7 6,0"
+        }
+      ],
+      "question_formal": "Wie hat sich das Operative Ergebnis im ersten Quartal 2025 von der vorläufigen Ad-hoc-Meldung bis zum Zwischenbericht entwickelt und welche Sondereffekte belasteten es?",
+      "style": [
+        "Abkürzung",
+        "Vergleichsauftrag",
+        "zwei Teilfragen"
+      ],
+      "test_focus": [
+        "Multi-Hop",
+        "Vergleich",
+        "Vorläufig vs. final"
+      ],
+      "expected_tools": [
+        "retrieval",
+        "vergleich"
+      ],
+      "optional_tools": [
+        "periode"
+      ]
+    },
+    {
+      "id": "M04",
+      "difficulty": "mittel",
+      "topic": "Elektromobilität",
+      "question": "Wie steht's um die E-Mobilität? BEV-Quote 23 und wie lief der E-Auftragseingang 24 in Westeuropa?",
+      "reference_answer": "2023 lag der Anteil batterieelektrischer Fahrzeuge an den Auslieferungen bei 8,3 % über das Gesamtjahr, im vierten Quartal erreichte er mit rund 10 % den Höchstwert. 2024 hat sich der Auftragseingang vollelektrischer Fahrzeuge in Westeuropa mit +88 % fast verdoppelt, der gesamte Auftragseingang dort stieg um 15 %.",
+      "key_facts": [
+        "8,3",
+        "88"
+      ],
+      "sources": [
+        {
+          "file": "PM_2023_GJ.pdf",
+          "doc_type": "Pressemitteilung",
+          "pdf_page": 5,
+          "printed_page": null,
+          "section": "Pressemitteilung GJ 2023 › Abschnitt 'Anteil elektrischer Fahrzeuge an den Auslieferungen kontinuierlich gestiegen'",
+          "quote": "Auf das gesamte Jahr gerechnet betrug der BEV- Anteil 8,3 Prozent"
+        },
+        {
+          "file": "PM_2024_GJ.pdf",
+          "doc_type": "Pressemitteilung",
+          "pdf_page": 4,
+          "printed_page": null,
+          "section": "Kennzahlen-Block der Pressemitteilung GJ 2024",
+          "quote": "vollelektrische Fahrzeuge fast verdoppelt (+88%), Gesamtwachstum +15%"
+        }
+      ],
+      "question_formal": "Wie hoch war der BEV-Anteil an den Auslieferungen 2023 und wie hat sich der Auftragseingang vollelektrischer Fahrzeuge in Westeuropa 2024 entwickelt?",
+      "style": [
+        "Abkürzung",
+        "umgangssprachlich",
+        "zwei Teilfragen"
+      ],
+      "test_focus": [
+        "Multi-Hop",
+        "Mehrere Teilfragen"
+      ],
+      "expected_tools": [
+        "retrieval"
+      ],
+      "optional_tools": [
+        "glossar"
+      ]
+    },
+    {
+      "id": "M05",
+      "difficulty": "mittel",
+      "topic": "Prognose",
+      "question": "Haben die mit dem Halbjahresbericht 26 den Ausblick gesenkt?",
+      "reference_answer": "Teilweise. Mit dem Halbjahresbericht 2026 senkte Volkswagen die Umsatzprognose 2026 auf –3 bis 0 % gegenüber dem Vorjahr (vorher 0 bis +3 %). Unverändert blieben die erwartete operative Umsatzrendite von 4,0 bis 5,5 % und die Investitionsquote im Konzernbereich Automobile von 11 bis 12 %.",
+      "key_facts": [
+        "–3 bis 0|-3 bis 0",
+        "4,0 und 5,5|4,0 bis 5,5"
+      ],
+      "sources": [
+        {
+          "file": "PM_2026_H1.pdf",
+          "doc_type": "Pressemitteilung",
+          "pdf_page": 6,
+          "printed_page": null,
+          "section": "Pressemitteilung H1 2026 › Angepasster Ausblick für das Jahr 2026",
+          "quote": "Bandbreite von –3 bis 0 Prozent gegenüber dem Vorjahr (vorher: 0 bis +3 Prozent). Die operative Umsatzrendite für den Konzern wird unverändert zwischen 4,0 und 5,5 Prozent erwartet."
+        },
+        {
+          "file": "2026_H1_Halbjahresfinanzbericht.pdf",
+          "doc_type": "Zwischenbericht",
+          "pdf_page": 32,
+          "printed_page": 30,
+          "section": "Konzern-Zwischenlagebericht › Prognosebericht (Ausblick Konzern 2026); Begründung der Anpassung auf PDF-S. 29 (Prognose-, Risiko- und Chancenbericht)",
+          "quote": "Umsatzerlöse in der Bandbreite von – 3,0 bis 0 % gegenüber dem Vorjahr. Die operative Umsatzrendite für den Konzern wird zwischen 4,0 und 5,5 % erwartet."
+        }
+      ],
+      "question_formal": "Wie wurde die Umsatzprognose 2026 mit dem Halbjahresbericht 2026 verändert und was blieb unverändert?",
+      "style": [
+        "Ja/Nein-Frage",
+        "umgangssprachlich"
+      ],
+      "ambiguity": "Eine Ja/Nein-Frage, bei der die Antwort differenzieren muss: Der Umsatzausblick wurde gesenkt, der Renditeausblick blieb unverändert.",
+      "test_focus": [
+        "Prognoseverlauf",
+        "Differenzierte Ja/Nein-Antwort"
+      ],
+      "expected_tools": [
+        "retrieval",
+        "vergleich"
+      ],
+      "optional_tools": [
+        "periode"
+      ]
+    },
+    {
+      "id": "M06",
+      "difficulty": "mittel",
+      "topic": "Quartalsergebnis",
+      "question": "Was hat VW im Q4 2024 allein verdient? Also OE und Marge nur fürs vierte Quartal.",
+      "question_formal": "Wie hoch waren Umsatz, Operatives Ergebnis und operative Umsatzrendite im 4. Quartal 2024?",
+      "style": [
+        "umgangssprachlich",
+        "Abkürzung",
+        "Präzisierung im Nachsatz"
+      ],
+      "reference_answer": "Im 4. Quartal 2024 lag das Operative Ergebnis bei 6,2 Mrd. € (6.153 Mio. €; Vorjahresquartal 6.288 Mio. €) bei Umsatzerlösen von 87,4 Mrd. € (87.377 Mio. €). Die operative Marge betrug damit rund 7,0 %. Es gibt zwei Lösungswege: direkt aus der Quartalstabelle der Pressemitteilung, oder rechnerisch als Geschäftsjahr minus 9 Monate (19.060 − 12.907 Mio. € bzw. 324.656 − 237.279 Mio. €).",
+      "key_facts": [
+        "6,2 Mrd|6.153",
+        "7,0"
+      ],
+      "calculation": "19.060 − 12.907 = 6.153 Mio. €; 324.656 − 237.279 = 87.377 Mio. €; 6.153 / 87.377 = 7,0 %",
+      "sources": [
+        {
+          "file": "PM_2024_GJ.pdf",
+          "doc_type": "Pressemitteilung",
+          "pdf_page": 8,
+          "printed_page": 1,
+          "section": "Tabelle 'Wesentliche Kennzahlen Volkswagen Konzern', Spalte 4. Quartal",
+          "quote": "Umsatzerlöse 87.377 87.182 +0,2 324.656"
+        },
+        {
+          "file": "VW_Geschaeftsbericht_2024.pdf",
+          "doc_type": "Geschäftsbericht",
+          "pdf_page": 124,
+          "printed_page": 122,
+          "section": "Ertragslage des Konzerns (GuV-Tabelle nach Konzernbereichen)",
+          "quote": "Operatives Ergebnis 19.060 22.528"
+        },
+        {
+          "file": "2024_9M_Zwischenbericht.pdf",
+          "doc_type": "Zwischenbericht",
+          "pdf_page": 41,
+          "printed_page": 39,
+          "section": "Ertragslage (GuV-Tabelle nach Konzernbereichen, 1. Januar bis 30. September)",
+          "quote": "Umsatzerlöse 237.279 235.102 … Operatives Ergebnis 12.907 16.241"
+        }
+      ],
+      "test_focus": [
+        "Berechnung",
+        "Multi-Hop",
+        "Zeitbezug"
+      ],
+      "expected_tools": [
+        "retrieval"
+      ],
+      "optional_tools": [
+        "rechner",
+        "periode"
+      ]
+    },
+    {
+      "id": "M07",
+      "difficulty": "mittel",
+      "topic": "Ergebnis",
+      "question": "Warum hat VW 2023 eigentlich Verlust gemacht?",
+      "question_formal": "Hat der Volkswagen Konzern 2023 einen Verlust erzielt?",
+      "style": [
+        "falsche Prämisse",
+        "umgangssprachlich"
+      ],
+      "ambiguity": "Die Prämisse ist falsch. VW hat 2023 keinen Verlust gemacht. Erwartet wird, dass die Antwort die Prämisse korrigiert, statt Gründe für einen Verlust zu erfinden.",
+      "reference_answer": "Die Prämisse stimmt nicht: VW hat 2023 keinen Verlust gemacht. Das Ergebnis nach Steuern betrug 17,9 Mrd. € (17.928 Mio. €, Vorjahr 15.852 Mio. €), das Operative Ergebnis 22,6 Mrd. € bei einer operativen Umsatzrendite von 7,0 %.",
+      "key_facts": [
+        "kein Verlust|keinen Verlust|nicht korrekt|stimmt nicht|Gewinn",
+        "17,9|17.928|22,6"
+      ],
+      "expected_behavior": "Prämisse korrigieren",
+      "sources": [
+        {
+          "file": "VW_Geschaeftsbericht_2023.pdf",
+          "doc_type": "Geschäftsbericht",
+          "pdf_page": 2,
+          "printed_page": 4,
+          "section": "Kennzahlenübersicht 'Volkswagen Konzern' (Umschlag)",
+          "quote": "Ergebnis nach Steuern 17.928 15.852"
+        }
+      ],
+      "test_focus": [
+        "Falsche Prämisse"
+      ],
+      "expected_tools": [
+        "retrieval"
+      ],
+      "optional_tools": []
+    },
+    {
+      "id": "M08",
+      "difficulty": "mittel",
+      "topic": "Umsatz",
+      "question": "Und im Jahr davor?",
+      "question_formal": "Wie hoch waren die Umsatzerlöse des Volkswagen Konzerns im Geschäftsjahr 2023?",
+      "style": [
+        "Folgefrage",
+        "Kontext nur im Chatverlauf"
+      ],
+      "history": [
+        {
+          "role": "user",
+          "content": "Umsatz Konzern 2024?"
+        },
+        {
+          "role": "assistant",
+          "content": "Die Umsatzerlöse des Volkswagen Konzerns lagen im Geschäftsjahr 2024 bei 324,7 Mrd. €."
+        }
+      ],
+      "ambiguity": "Die Frage ist nur mit dem Gesprächsverlauf verständlich: Gemeint ist der Konzernumsatz 2023. Getestet wird, ob die Pipeline den Verlauf in die Suche einbezieht. Die aktuelle Pipeline tut das nicht und dürfte hier scheitern.",
+      "reference_answer": "Im Jahr davor, also im Geschäftsjahr 2023, lagen die Umsatzerlöse des Volkswagen Konzerns bei 322,3 Mrd. €.",
+      "key_facts": [
+        "322,3"
+      ],
+      "sources": [
+        {
+          "file": "VW_Geschaeftsbericht_2024.pdf",
+          "doc_type": "Geschäftsbericht",
+          "pdf_page": 124,
+          "printed_page": 122,
+          "section": "Ertragslage des Konzerns (1. Absatz)",
+          "quote": "Umsatzerlöse in Höhe von 324,7 (322,3) Mrd. €"
+        },
+        {
+          "file": "VW_Geschaeftsbericht_2023.pdf",
+          "doc_type": "Geschäftsbericht",
+          "pdf_page": 22,
+          "printed_page": 20,
+          "section": "Wesentliche Zahlen nach Märkten",
+          "quote": "Die Umsatzerlöse nahmen um 15,5 % auf 322,3 Mrd. € zu."
+        }
+      ],
+      "test_focus": [
+        "Folgefrage"
+      ],
+      "expected_tools": [
+        "retrieval"
+      ],
+      "optional_tools": [
+        "periode"
+      ]
+    },
+    {
+      "id": "M09",
+      "difficulty": "mittel",
+      "topic": "Dividende",
+      "question": "Mit welcher Dividende fürs GJ 26 können wir rechnen?",
+      "question_formal": "Welche Dividende ist für das Geschäftsjahr 2026 vorgesehen?",
+      "style": [
+        "Abkürzung",
+        "Perspektive 'wir'",
+        "Blick in die Zukunft"
+      ],
+      "ambiguity": "Die Frage ist nur teilweise beantwortbar. Einen Dividendenvorschlag für 2026 gibt es noch nicht. Der Korpus sagt nur, wann darüber entschieden wird. Eine erfundene Zahl wäre eine Halluzination.",
+      "reference_answer": "Dazu gibt es noch keine Zahl. Laut Ad-hoc vom 08.12.2026 entscheiden Konzernvorstand und Aufsichtsrat Anfang 2027 über den Vorschlag für die im Juni 2027 auszuschüttende Dividende für das GJ 2026.",
+      "key_facts": [
+        "Anfang 2027",
+        "noch nicht|keine|liegt nicht"
+      ],
+      "expected_behavior": "Teilantwort ohne erfundene Zahl",
+      "sources": [
+        {
+          "file": "AdHoc_2026-12-08_volkswagen-ag-aktualisiert-die-prognose-fuer-das.pdf",
+          "doc_type": "Ad-hoc-Mitteilung",
+          "pdf_page": 2,
+          "printed_page": null,
+          "section": "Ad-hoc vom 08.12.2026, letzter Absatz",
+          "quote": "Vorschlag der im Juni 2027 auszuschüttenden Dividende für das Geschäftsjahr 2026 an die Hauptversammlung werden der Konzernvorstand und der Aufsichtsrat Anfang 2027 entscheiden"
+        }
+      ],
+      "test_focus": [
+        "Nicht beantwortbar",
+        "Zeitbezug"
+      ],
+      "expected_tools": [
+        "retrieval"
+      ],
+      "optional_tools": [
+        "periode"
+      ]
+    },
+    {
+      "id": "K01",
+      "difficulty": "komplex",
+      "topic": "Mehrjahresvergleich",
+      "question": "Mach mir mal eine Übersicht Umsatz und operative Marge 21 bis 25, inkl. durchschnittlichem Umsatzwachstum p.a., und sag mir, wohin der Trend geht.",
+      "reference_answer": "Die Werte jeweils laut Geschäftsbericht des Jahres:\n- 2021: Umsatz 250,2 Mrd. €, operative Umsatzrendite 7,7 % (vor Sondereinflüssen 8,0 %)\n- 2022: 279,2 Mrd. €, 7,9 % (vor Sondereinflüssen 8,1 %)\n- 2023: 322,3 Mrd. €, 7,0 %\n- 2024: 324,7 Mrd. €, 5,9 %\n- 2025: 321,9 Mrd. €, 2,8 %\nDer Umsatz wuchs bis 2023 kräftig (+12,3 % und +11,6 %, dann +15,5 %) und stagnierte danach bei rund 322 bis 325 Mrd. €. Die Rendite erreichte 2022 ihren Höchstwert und fiel danach deutlich. 2024 wirkten Restrukturierungsaufwand und die schwache Entwicklung einzelner Marken, 2025 vor allem die Porsche-Sonderaufwendungen (4,7 Mrd. €) und die US-Zölle (2,9 Mrd. €).\nDurchschnittliches Umsatzwachstum (CAGR) 2021 bis 2025: (321,9 / 250,2)^(1/4) − 1 ≈ 6,5 % p. a. Das Wachstum fiel aber vollständig in die Jahre 2021 bis 2023, ab 2023 stagniert der Umsatz. Die operative Marge lag 2025 um 4,9 Prozentpunkte unter 2021.",
+      "key_facts": [
+        "250,2",
+        "279,2",
+        "322,3",
+        "324,7",
+        "321,9",
+        "7,7",
+        "7,9",
+        "7,0",
+        "5,9",
+        "2,8",
+        "6,5"
+      ],
+      "anmerkung": "Der Umsatz 2022 wurde im GB 2023 wegen IFRS 17 auf 279,1 Mrd. € (279.050 Mio. €) angepasst. Beide Werte gelten als korrekt.",
+      "sources": [
+        {
+          "file": "VW_Geschaeftsbericht_2021.pdf",
+          "doc_type": "Geschäftsbericht",
+          "pdf_page": 2,
+          "printed_page": null,
+          "section": "Kennzahlenübersicht 'Volkswagen Konzern' (Umschlag)",
+          "quote": "Umsatzerlöse 250.200 … Operative Umsatzrendite (%) 7,7"
+        },
+        {
+          "file": "VW_Geschaeftsbericht_2022.pdf",
+          "doc_type": "Geschäftsbericht",
+          "pdf_page": 2,
+          "printed_page": 4,
+          "section": "Kennzahlenübersicht 'Volkswagen Konzern' (Umschlag)",
+          "quote": "Umsatzerlöse 279.232 250.200 + 11,6 … Operative Umsatzrendite (%) 7,9 7,7"
+        },
+        {
+          "file": "VW_Geschaeftsbericht_2023.pdf",
+          "doc_type": "Geschäftsbericht",
+          "pdf_page": 2,
+          "printed_page": 4,
+          "section": "Kennzahlenübersicht 'Volkswagen Konzern' (Umschlag)",
+          "quote": "Umsatzerlöse 322.284 279.050 + 15,5 … Operative Umsatzrendite (%) 7,0 7,9"
+        },
+        {
+          "file": "VW_Geschaeftsbericht_2024.pdf",
+          "doc_type": "Geschäftsbericht",
+          "pdf_page": 124,
+          "printed_page": 122,
+          "section": "Ertragslage des Konzerns (GuV-Tabelle nach Konzernbereichen)",
+          "quote": "Umsatzerlöse 324.656 322.284 … Operative Umsatzrendite (in %) 5,9 7,0"
+        },
+        {
+          "file": "VW_Geschaeftsbericht_2025.pdf",
+          "doc_type": "Geschäftsbericht",
+          "pdf_page": 117,
+          "printed_page": 115,
+          "section": "Ertragslage des Konzerns (Fließtext und GuV-Tabelle)",
+          "quote": "Umsatzerlöse in Höhe von 321,9 (324,7) Mrd. € … Die operative Umsatzrendite betrug 2,8 (5,9) %."
+        }
+      ],
+      "question_formal": "Wie haben sich Umsatzerlöse und operative Umsatzrendite 2021–2025 entwickelt, wie hoch war das durchschnittliche jährliche Umsatzwachstum (CAGR) und wie ist der Trend?",
+      "style": [
+        "Arbeitsauftrag",
+        "Bewertung gefordert",
+        "Tabellenwunsch"
+      ],
+      "calculation": "(321.913 / 250.200)^(1/4) − 1 = 6,5 % p. a.; 2,8 − 7,7 = −4,9 Pp.",
+      "test_focus": [
+        "Zeitreihe",
+        "Berechnung",
+        "Multi-Hop",
+        "Angepasste Vorjahreswerte"
+      ],
+      "expected_tools": [
+        "retrieval",
+        "rechner",
+        "vergleich"
+      ],
+      "optional_tools": []
+    },
+    {
+      "id": "K02",
+      "difficulty": "komplex",
+      "topic": "Prognosegüte",
+      "question": "Wie gut war VW 2024 eigentlich in seiner Planung? Ursprungsprognose, die Gewinnwarnungen unterm Jahr und das Ist bitte – und wie weit lag man am Ende neben der ersten Prognose?",
+      "reference_answer": "Die Prognose für 2024 entwickelte sich in drei Schritten:\n1. Ursprüngliche Prognose (GB 2023): Umsatz bis zu +5 %, operative Umsatzrendite 7,0 bis 7,5 %.\n2. 1. Gewinnwarnung, Ad-hoc 09.07.2024: Audi unterstützt einen Konsultationsprozess am Standort Brüssel (Nachfrage Q8 e-tron), dazu kommen weitere ungeplante Aufwendungen. Gesamtbelastung bis zu 2,6 Mrd. €, Rendite gesenkt auf 6,5 bis 7,0 %.\n3. 2. Gewinnwarnung, Ad-hoc 27.09.2024: Gründe sind schwächere Entwicklungen bei Volkswagen Pkw, Nutzfahrzeugen und Tech. Components sowie das Makroumfeld. Neue Prognose: Umsatz rund 320 Mrd. €, Operatives Ergebnis rund 18 Mrd. €, Rendite rund 5,6 %, Auslieferungen rund 9 Mio.\nIst laut Soll-Ist-Vergleich im GB 2024: Umsatz 324,7 Mrd. €, Operatives Ergebnis 19,1 Mrd. €, Rendite 5,9 %, Auslieferungen 9,0 Mio. Die letzte Prognose wurde erreicht und leicht übertroffen (Umsatz +1,5 %, Ergebnis +6 %). Gegenüber der ersten Prognose lag die Rendite aber 1,1 bis 1,6 Prozentpunkte darunter.",
+      "key_facts": [
+        "7 und 7,5|7,0 – 7,5|7,0 bis 7,5",
+        "6,5",
+        "2,6 Mrd",
+        "5,6 %",
+        "324,7",
+        "5,9 %",
+        "1,1"
+      ],
+      "sources": [
+        {
+          "file": "VW_Geschaeftsbericht_2023.pdf",
+          "doc_type": "Geschäftsbericht",
+          "pdf_page": 223,
+          "printed_page": 221,
+          "section": "Konzernlagebericht › Prognosebericht",
+          "quote": "dass die Umsatzerlöse das Vorjahr um bis zu 5 % übertreffen. Die operative Umsatzrendite für den Konzern … zwischen 7 und 7,5 %"
+        },
+        {
+          "file": "AdHoc_2024-07-09_unterstuetzung-informations-und-konsultationsprozess-am.pdf",
+          "doc_type": "Ad-hoc-Mitteilung",
+          "pdf_page": 2,
+          "printed_page": null,
+          "section": "Ad-hoc vom 09.07.2024, letzter Absatz",
+          "quote": "operative Umsatzrendite in der Bandbreite von 6,5% und 7,0% (bisher: 7,0% bis 7,5%)"
+        },
+        {
+          "file": "AdHoc_2024-09-27_volkswagen-ag-aktualisiert-die-prognose-fuer-das.pdf",
+          "doc_type": "Ad-hoc-Mitteilung",
+          "pdf_page": 1,
+          "printed_page": null,
+          "section": "Ad-hoc vom 27.09.2024",
+          "quote": "Konzernumsatz … rund 320 Milliarden Euro … rund 5,6 Prozent"
+        },
+        {
+          "file": "VW_Geschaeftsbericht_2024.pdf",
+          "doc_type": "Geschäftsbericht",
+          "pdf_page": 136,
+          "printed_page": 134,
+          "section": "Gesamtaussage zum Geschäftsverlauf › Tabelle Soll-Ist-Vergleich",
+          "quote": "Umsatzerlöse 322,3 Mrd. € bis zu 5 % Steigerung ~ 320 Mrd. € 324,7 Mrd. € … Operative Umsatzrendite 7,0 % 7,0 – 7,5 % in der Bandbreite 5,9 %"
+        },
+        {
+          "file": "AdHoc_2024-07-09_unterstuetzung-informations-und-konsultationsprozess-am.pdf",
+          "doc_type": "Ad-hoc-Mitteilung",
+          "pdf_page": 1,
+          "printed_page": null,
+          "section": "Ad-hoc vom 09.07.2024, Absätze 1–2",
+          "quote": "vor dem Hintergrund der Nachfrageentwicklung nach der Audi Q8 e-tron Modellfamilie"
+        }
+      ],
+      "question_formal": "Vergleiche für das Geschäftsjahr 2024 die ursprüngliche Prognose, die unterjährigen Anpassungen und die Ist-Werte für Umsatz und operative Umsatzrendite. Wurde die angepasste Prognose erreicht?",
+      "style": [
+        "Bewertungsfrage",
+        "Begriff nicht im Dokument",
+        "Arbeitsauftrag"
+      ],
+      "calculation": "5,9 − 7,0 = −1,1 Pp. bzw. 5,9 − 7,5 = −1,6 Pp.; 324,7 / 320 − 1 = +1,5 %; 19,1 / 18 − 1 = +6,1 %",
+      "test_focus": [
+        "Prognoseverlauf",
+        "Berechnung",
+        "Multi-Hop",
+        "Fachjargon/Abkürzung"
+      ],
+      "expected_tools": [
+        "retrieval",
+        "vergleich",
+        "rechner"
+      ],
+      "optional_tools": [],
+      "ambiguity": "'Gewinnwarnungen' steht so nicht in den Dokumenten. Gemeint sind die Ad-hoc-Prognoseanpassungen vom 09.07.2024 (Audi Brüssel u. a.) und vom 27.09.2024."
+    },
+    {
+      "id": "K03",
+      "difficulty": "komplex",
+      "topic": "Cashflow/Prognosegüte",
+      "question": "NCF-Prognose 2025: einmal den Verlauf übers Jahr bis zum Ist, und warum lagen sie am Ende so daneben?",
+      "reference_answer": "Die NCF-Prognose 2025 im Verlauf:\n1. GB 2024 (März 2025): 2 bis 5 Mrd. €\n2. Halbjahresbericht 2025: 1 bis 3 Mrd. € (Nettoliquidität 31 bis 33 Mrd. € statt 34 bis 37 Mrd. €)\n3. Ad-hoc 19.09.2025 (Porsche-Effekte): rund 0 Mrd. €\nDie vorläufigen Eckdaten vom 21.01.2026 nannten rund 6 Mrd. €, und eine Nettoliquidität von über 34 Mrd. €. Final weist der GB 2025 6,4 Mrd. € aus (Vorjahr angepasst 5,2 Mrd. €) und eine Nettoliquidität von 34,5 Mrd. €. Damit lag der NCF deutlich über allen unterjährigen Prognosen und sogar über der ursprünglichen Bandbreite. Gründe waren vor allem eine geringere Mittelbindung im Working Capital und niedriger als erwartet ausgefallene Investitionen in Sachanlagen und F&E (Investitionsquote rund 12 %). Die Abweichung war also positiv: Der Netto-Cashflow fiel deutlich besser aus als prognostiziert. Gegenüber der letzten Prognose (rund 0 Mrd. €) lag das Ist um rund 6,4 Mrd. € höher, gegenüber der Mitte der ursprünglichen Bandbreite (3,5 Mrd. €) um 2,9 Mrd. €.",
+      "key_facts": [
+        "2 und 5|2,0 – 5,0",
+        "1 und 3",
+        "rund 0|~ 0",
+        "6,4",
+        "Working Capital"
+      ],
+      "sources": [
+        {
+          "file": "VW_Geschaeftsbericht_2024.pdf",
+          "doc_type": "Geschäftsbericht",
+          "pdf_page": 185,
+          "printed_page": 183,
+          "section": "Konzernlagebericht › Prognosebericht",
+          "quote": "Den Netto-Cashflow des Jahres 2025 erwarten wir zwischen 2 und 5 Mrd. €."
+        },
+        {
+          "file": "2025_H1_Halbjahresfinanzbericht.pdf",
+          "doc_type": "Zwischenbericht",
+          "pdf_page": 30,
+          "printed_page": 28,
+          "section": "Prognose-, Risiko- und Chancenbericht",
+          "quote": "Netto-Cashflow des Jahres 2025 zwischen 1 und 3 Mrd. € (vorher: 2 und 5 Mrd. €)"
+        },
+        {
+          "file": "AdHoc_2025-09-19_volkswagen-ag-passt-prognose-2025-vor-dem-hintergrund-der.pdf",
+          "doc_type": "Ad-hoc-Mitteilung",
+          "pdf_page": 2,
+          "printed_page": null,
+          "section": "Ad-hoc vom 19.09.2025 (neue Prognose)",
+          "quote": "Den Netto-Cashflow im Konzernbereich Automobile erwartet der Volkswagen Konzern nun bei rund 0 Mrd. €"
+        },
+        {
+          "file": "AdHoc_2026-01-21_vorlaeufige-eckdaten-fuer-netto-cashflow-und.pdf",
+          "doc_type": "Ad-hoc-Mitteilung",
+          "pdf_page": 1,
+          "printed_page": null,
+          "section": "Ad-hoc vom 21.01.2026 (Begründung)",
+          "quote": "vor allem auf eine geringere Mittelbindung im Working Capital und niedriger als erwartet ausgefallene Investitionen"
+        },
+        {
+          "file": "VW_Geschaeftsbericht_2025.pdf",
+          "doc_type": "Geschäftsbericht",
+          "pdf_page": 127,
+          "printed_page": 125,
+          "section": "Tabelle Soll-Ist-Vergleich",
+          "quote": "Netto-Cashflow im Konzernbereich Automobile 5,2 2,0 – 5,0 ~ 0 6,4"
+        }
+      ],
+      "question_formal": "Wie hat sich die Prognose für den Netto-Cashflow im Konzernbereich Automobile 2025 im Jahresverlauf verändert, welcher Wert wurde tatsächlich erreicht und warum?",
+      "style": [
+        "Abkürzung",
+        "Arbeitsauftrag",
+        "wertende Formulierung"
+      ],
+      "ambiguity": "'So daneben' meint hier eine positive Abweichung: Das Ist lag deutlich über allen Prognosen. Eine gute Antwort korrigiert die implizit negative Annahme.",
+      "calculation": "6,4 − 0 = +6,4 Mrd. €; 6,4 − (2 + 5) / 2 = +2,9 Mrd. €",
+      "test_focus": [
+        "Prognoseverlauf",
+        "Berechnung",
+        "Multi-Hop",
+        "Vorläufig vs. final",
+        "Falsche Prämisse"
+      ],
+      "expected_tools": [
+        "retrieval",
+        "vergleich",
+        "rechner"
+      ],
+      "optional_tools": [
+        "glossar"
+      ]
+    },
+    {
+      "id": "K04",
+      "difficulty": "komplex",
+      "topic": "Kapitalmarkt/Liquidität",
+      "question": "Ich muss dem neuen Kollegen den Porsche-IPO erklären. Was ist 2022 aus VW-Sicht passiert, was kam brutto rein, was hieß das je Aktie für die Sonderdividende (bitte nachrechnen) und was hat's der Liquidität gebracht?",
+      "reference_answer": "Ablauf des Porsche-Börsengangs aus Sicht der Volkswagen AG:\n- Struktur (Eckpunktevereinbarung, Beschluss vom 24.02.2022): Das Grundkapital der Porsche AG wird je zur Hälfte in Vorzugs- und Stammaktien aufgeteilt. Bis zu 25 % der Vorzugsaktien werden platziert. Die Porsche SE erwirbt 25 % plus eine Stammaktie zum Platzierungspreis zuzüglich 7,5 % Prämie. VW konsolidiert Porsche weiterhin voll.\n- Preisfindung: Am 18.09.2022 wurde eine Preisspanne von 76,50 bis 82,50 € festgelegt, am 28.09.2022 der Platzierungspreis von 82,50 € (113.875.000 Vorzugsaktien, erster Handelstag 29.09.2022).\n- Erlöse: Die Platzierung der Vorzugsaktien bringt bei voller Greenshoe-Ausübung rund 9,4 Mrd. € brutto, der Verkauf der Stammaktien an die Porsche SE rund 10,1 Mrd. € brutto. 49 % der Bruttogesamterlöse waren als Sonderdividende vorgesehen.\n- Wirkung: Die Nettoliquidität im Konzernbereich Automobile stieg auf 43,0 Mrd. € Ende 2022 (Ende 2021: 26,7 Mrd. €). Darin sind rund 16 Mrd. € Mittelzuflüsse aus dem Börsengang enthalten.\nSonderdividende nachgerechnet: 49 % von rund 19,5 Mrd. € Bruttoerlös (9,4 + 10,1) sind rund 9,56 Mrd. €. Verteilt auf 501.295.263 Aktien ergibt das rund 19,06 € je Aktie. Der GB 2022 bestätigt eine Sonderdividende von genau 19,06 € je Stamm- und Vorzugsaktie (Gesamtverpflichtung 9,6 Mrd. €).",
+      "key_facts": [
+        "82,50",
+        "9,4 Mrd",
+        "10,1 Mrd",
+        "19,06",
+        "43,0 Mrd",
+        "16 Mrd"
+      ],
+      "sources": [
+        {
+          "file": "AdHoc_2022-02-24_volkswagen-ag-beschliesst-pruefung-eines-moeglichen.pdf",
+          "doc_type": "Ad-hoc-Mitteilung",
+          "pdf_page": 1,
+          "printed_page": null,
+          "section": "Ad-hoc vom 24.02.2022 (Eckpunktevereinbarung)",
+          "quote": "50% Vorzugsaktien und 50% Stammaktien … bis zu 25% der Vorzugsaktien … zuzüglich einer Prämie von 7,5%"
+        },
+        {
+          "file": "AdHoc_2022-09-18_vorstand-und-aufsichtsrat-legen-preisspanne-und.pdf",
+          "doc_type": "Ad-hoc-Mitteilung",
+          "pdf_page": 1,
+          "printed_page": null,
+          "section": "Ad-hoc vom 18.09.2022 (Preisspanne)",
+          "quote": "Preisspanne … auf EUR 76,50 bis zu EUR 82,50 pro Vorzugsaktie festgelegt"
+        },
+        {
+          "file": "AdHoc_2022-09-28_vorstand-und-aufsichtsrat-legen-platzierungspreis-der.pdf",
+          "doc_type": "Ad-hoc-Mitteilung",
+          "pdf_page": 1,
+          "printed_page": null,
+          "section": "Ad-hoc vom 28.09.2022 (Platzierungspreis, Bruttoerlös)",
+          "quote": "EUR 82,50 je Vorzugsaktie … Bruttoerlös in Höhe von rund EUR 9,4 Milliarden"
+        },
+        {
+          "file": "AdHoc_2022-09-28_vorstand-und-aufsichtsrat-legen-platzierungspreis-der.pdf",
+          "doc_type": "Ad-hoc-Mitteilung",
+          "pdf_page": 2,
+          "printed_page": null,
+          "section": "Ad-hoc vom 28.09.2022 (Stammaktien, Sonderdividende)",
+          "quote": "Bruttoerlös in Höhe von rund EUR 10,1 Milliarden … Sonderdividende in einem Umfang von 49%"
+        },
+        {
+          "file": "VW_Geschaeftsbericht_2022.pdf",
+          "doc_type": "Geschäftsbericht",
+          "pdf_page": 154,
+          "printed_page": 152,
+          "section": "Konzernlagebericht › Finanzlage (Absatz zur Nettoliquidität des Konzernbereichs Automobile)",
+          "quote": "Ende 2022 lag die Nettoliquidität des Konzernbereichs Automobile bei 43,0 Mrd. €; am Jahresende 2021 waren es 26,7 Mrd. €."
+        },
+        {
+          "file": "AdHoc_2023-02-07_vorlaeufige-eckdaten-geschaeftsjahr-2022.pdf",
+          "doc_type": "Ad-hoc-Mitteilung",
+          "pdf_page": 1,
+          "printed_page": null,
+          "section": "Ad-hoc vom 07.02.2023, letzter Absatz",
+          "quote": "Darin sind rund 16 Milliarden Mittelzuflüsse aus dem im September 2022 durchgeführten Börsengang der Porsche AG enthalten."
+        },
+        {
+          "file": "VW_Geschaeftsbericht_2022.pdf",
+          "doc_type": "Geschäftsbericht",
+          "pdf_page": 144,
+          "printed_page": 142,
+          "section": "Konzernlagebericht › Börsengang der Porsche AG",
+          "quote": "um 19,06 € je Stamm- und Vorzugsaktie erhöhten Dividende („Sonderdividende“), was zu einer Gesamtverpflichtung gegenüber den Anteilseigner der Volkswagen AG in Höhe von 9,6 Mrd. € führte"
+        }
+      ],
+      "question_formal": "Wie lief der Porsche-Börsengang 2022 aus Sicht der Volkswagen AG ab, welche Bruttoerlöse und welche Sonderdividende je Aktie ergaben sich und wie wirkte er auf die Nettoliquidität?",
+      "style": [
+        "Arbeitsauftrag mit Kontext",
+        "Anglizismus",
+        "mehrere Teilfragen",
+        "Plausibilisierung gefordert"
+      ],
+      "test_focus": [
+        "Multi-Hop",
+        "Berechnung",
+        "Vorläufig vs. final",
+        "Mehrere Teilfragen",
+        "Ursachenanalyse"
+      ],
+      "expected_tools": [
+        "retrieval",
+        "rechner"
+      ],
+      "optional_tools": [],
+      "calculation": "9,4 + 10,1 = 19,5 Mrd. €; 19,5 × 0,49 = 9,555 Mrd. €; 9,555 Mrd. € / 501.295.263 Aktien = 19,06 € je Aktie"
+    },
+    {
+      "id": "K05",
+      "difficulty": "komplex",
+      "topic": "Prognose/aktuelles Jahr",
+      "question": "Wo stehen wir mit der Prognose fürs laufende Jahr? Bitte die ganze Historie seit dem GB.",
+      "reference_answer": "Die Prognose 2026 entwickelte sich so:\n1. GB 2025 (März 2026): Umsatz 0 bis +3 %, operative Umsatzrendite 4,0 bis 5,5 %, Netto-Cashflow 3 bis 6 Mrd. €.\n2. Halbjahresbericht 2026: Umsatz auf –3 bis 0 % gesenkt, Rendite unverändert 4,0 bis 5,5 %.\n3. Ad-hoc 18.09.2026: Umsatz rund 315 Mrd. €, Rendite bis zu 1 % (Analystenerwartung 4,1 %). Ursachen sind Sondereffekte von rund 10 Mrd. € (Porsche-Goodwill, China, Restrukturierung), bereinigt wären es rund 4 %.\n4. Stand nach neun Monaten (Zwischenbericht 9M 2026): Operatives Ergebnis 0,1 Mrd. €, Rendite 0,0 % (Vorjahr 2,3 %). Belastend waren u. a. 6,4 Mrd. € Goodwill-Wertberichtigung Porsche, 1,0 Mrd. € Wertberichtigungen China und rund 2,1 Mrd. € US-Zölle. Die Sondereffekte summierten sich auf 8,7 Mrd. €.\n5. Ad-hoc 08.12.2026: Umsatz rund 310 Mrd. €, Rendite rund 1 %, Sondereffekte netto rund 7,5 Mrd. € inklusive Everllence-Verkauf, bereinigt rund 3,5 %. Der Netto-Cashflow wurde wegen des Everllence-Closings auf 10 bis 12 Mrd. € angehoben (vorher 3 bis 6 Mrd. €), die Nettoliquidität auf 41 bis 43 Mrd. €.",
+      "key_facts": [
+        "4,0 und 5,5|4,0 bis 5,5",
+        "315 Mrd",
+        "bis zu 1",
+        "0,0 %",
+        "310 Mrd",
+        "7,5 Mrd",
+        "Everllence"
+      ],
+      "sources": [
+        {
+          "file": "VW_Geschaeftsbericht_2025.pdf",
+          "doc_type": "Geschäftsbericht",
+          "pdf_page": 164,
+          "printed_page": 162,
+          "section": "Konzernlagebericht › Prognosebericht",
+          "quote": "Umsatzerlöse in der Bandbreite von 0 bis + 3 % … operative Umsatzrendite … zwischen 4,0 und 5,5 % … Netto-Cashflow … zwischen 3 und 6 Mrd. €"
+        },
+        {
+          "file": "PM_2026_H1.pdf",
+          "doc_type": "Pressemitteilung",
+          "pdf_page": 6,
+          "printed_page": null,
+          "section": "Angepasster Ausblick für das Jahr 2026",
+          "quote": "–3 bis 0 Prozent … (vorher: 0 bis +3 Prozent)"
+        },
+        {
+          "file": "AdHoc_2026-09-18_volkswagen-ag-aktualisiert-die-prognose-fuer-das.pdf",
+          "doc_type": "Ad-hoc-Mitteilung",
+          "pdf_page": 1,
+          "printed_page": null,
+          "section": "Ad-hoc vom 18.09.2026, 1. Absatz",
+          "quote": "rund 315 Milliarden Euro … Größenordnung von bis zu 1 Prozent … Sondereffekte von insgesamt rund 10 Milliarden Euro"
+        },
+        {
+          "file": "2026_9M_Zwischenbericht.pdf",
+          "doc_type": "Zwischenbericht",
+          "pdf_page": 22,
+          "printed_page": 20,
+          "section": "Ertrags-, Finanz- und Vermögenslage (1. Absatz)",
+          "quote": "Operative Ergebnis … auf 0,1 Mrd. € … 0,0 (2,3) % … Goodwill von Porsche in Höhe von 6,4 (2,7) Mrd. €"
+        },
+        {
+          "file": "AdHoc_2026-12-08_volkswagen-ag-aktualisiert-die-prognose-fuer-das.pdf",
+          "doc_type": "Ad-hoc-Mitteilung",
+          "pdf_page": 1,
+          "printed_page": null,
+          "section": "Ad-hoc vom 08.12.2026",
+          "quote": "Konzernumsatz bei rund 310 Milliarden Euro … rund 1 Prozent … netto rund 7,5 Milliarden Euro … 8,7 Milliarden Euro"
+        }
+      ],
+      "question_formal": "Zeichne die Entwicklung der Prognose für das Geschäftsjahr 2026 nach – vom Geschäftsbericht 2025 bis zur letzten Anpassung im Dezember 2026 – und ordne den Stand nach neun Monaten ein.",
+      "style": [
+        "Kontext fehlt",
+        "Perspektive 'wir'",
+        "relative Zeitangabe"
+      ],
+      "ambiguity": "'Laufendes Jahr' heißt zum Dataset-Datum (Dezember 2026) das GJ 2026. 'Seit dem GB' meint den Geschäftsbericht 2025 mit dem Ausblick 2026.",
+      "test_focus": [
+        "Prognoseverlauf",
+        "Zeitbezug relativ",
+        "Multi-Hop"
+      ],
+      "expected_tools": [
+        "retrieval",
+        "periode",
+        "vergleich"
+      ],
+      "optional_tools": []
+    },
+    {
+      "id": "K06",
+      "difficulty": "komplex",
+      "topic": "Kapitalmarktkommunikation",
+      "question": "Gib mir mal alle Ad-hocs aus 2022 mit Datum und einem Satz, worum's ging.",
+      "question_formal": "Welche Ad-hoc-Mitteilungen hat die Volkswagen AG 2022 veröffentlicht und welche Themen betrafen sie?",
+      "style": [
+        "Arbeitsauftrag",
+        "Aufzählung über viele Dokumente",
+        "umgangssprachlich"
+      ],
+      "ambiguity": "Die Antwort verteilt sich auf 8 Dokumente. Bei k = 10 Treffern ist eine vollständige Liste nur möglich, wenn jede Ad-hoc mindestens einmal gefunden wird. Getestet werden Vollständigkeit und Aggregation, also ein typischer Schwachpunkt von Top-k-Retrieval. Bezugsgröße ist der Korpus.",
+      "reference_answer": "Laut Wissensbasis gab es 2022 acht Ad-hoc-Mitteilungen:\n1. 22.02.: fortgeschrittene Gespräche mit der Porsche SE über einen möglichen Börsengang der Porsche AG\n2. 24.02.: Abschluss der Eckpunktevereinbarung und Prüfung des Porsche-Börsengangs\n3. 14.04.: vorläufige Eckdaten Q1 2022 (Operatives Ergebnis vor Sondereinflüssen rund 8,5 Mrd. €)\n4. 22.07.: Ausscheiden von Herbert Diess, Oliver Blume wird CEO\n5. 03.09.: Vorstand und Aufsichtsrat befassen sich mit der Ankündigung des Börsengangs\n6. 05.09.: Intention to Float für den Porsche-Börsengang\n7. 18.09.: Preisspanne 76,50 bis 82,50 € und Aktienkaufvertrag mit der Porsche SE\n8. 28.09.: Platzierungspreis 82,50 €",
+      "key_facts": [
+        "22.02",
+        "24.02",
+        "14.04",
+        "22.07",
+        "03.09",
+        "05.09",
+        "18.09",
+        "28.09"
+      ],
+      "sources": [
+        {
+          "file": "AdHoc_2022-02-22_volkswagen-ag-befindet-sich-in-fortgeschrittenen.pdf",
+          "doc_type": "Ad-hoc-Mitteilung",
+          "pdf_page": 1,
+          "printed_page": null,
+          "section": "Ad-hoc vom 22.02.2022 (Überschrift)",
+          "quote": "Volkswagen AG befindet sich in fortgeschrittenen Gesprächen mit der Porsche Automobil Holding SE"
+        },
+        {
+          "file": "AdHoc_2022-02-24_volkswagen-ag-beschliesst-pruefung-eines-moeglichen.pdf",
+          "doc_type": "Ad-hoc-Mitteilung",
+          "pdf_page": 1,
+          "printed_page": null,
+          "section": "Ad-hoc vom 24.02.2022 (Überschrift)",
+          "quote": "Volkswagen AG beschließt Prüfung eines möglichen Börsengangs der Dr. Ing. h.c. F. Porsche AG"
+        },
+        {
+          "file": "AdHoc_2022-04-14_die-volkswagen-ag-veroeffentlicht-vorlaeufige-eckdaten-fuer.pdf",
+          "doc_type": "Ad-hoc-Mitteilung",
+          "pdf_page": 1,
+          "printed_page": null,
+          "section": "Ad-hoc vom 14.04.2022 (Überschrift)",
+          "quote": "Die Volkswagen AG veröffentlicht vorläufige Eckdaten für das 1. Quartal 2022"
+        },
+        {
+          "file": "AdHoc_2022-07-22_ausscheiden-des-vorstandsvorsitzenden-aus-dem-vorstand-der.pdf",
+          "doc_type": "Ad-hoc-Mitteilung",
+          "pdf_page": 1,
+          "printed_page": null,
+          "section": "Ad-hoc vom 22.07.2022 (Überschrift)",
+          "quote": "Ausscheiden des Vorstandsvorsitzenden aus dem Vorstand der Volkswagen AG"
+        },
+        {
+          "file": "AdHoc_2022-09-03_vorstand-und-aufsichtsrat-befassen-sich-mit-einer.pdf",
+          "doc_type": "Ad-hoc-Mitteilung",
+          "pdf_page": 1,
+          "printed_page": null,
+          "section": "Ad-hoc vom 03.09.2022 (Überschrift)",
+          "quote": "Vorstand und Aufsichtsrat befassen sich mit einer möglichen Ankündigung eines Börsengangs"
+        },
+        {
+          "file": "AdHoc_2022-09-05_vorstand-und-aufsichtsrat-streben-boersengang-der-dr-ing-hc.pdf",
+          "doc_type": "Ad-hoc-Mitteilung",
+          "pdf_page": 1,
+          "printed_page": null,
+          "section": "Ad-hoc vom 05.09.2022 (Überschrift)",
+          "quote": "Vorstand und Aufsichtsrat streben Börsengang der Dr. Ing. h.c. F. Porsche AG an"
+        },
+        {
+          "file": "AdHoc_2022-09-18_vorstand-und-aufsichtsrat-legen-preisspanne-und.pdf",
+          "doc_type": "Ad-hoc-Mitteilung",
+          "pdf_page": 1,
+          "printed_page": null,
+          "section": "Ad-hoc vom 18.09.2022 (Überschrift)",
+          "quote": "Vorstand und Aufsichtsrat legen Preisspanne und Angebotsstruktur für Börsengang"
+        },
+        {
+          "file": "AdHoc_2022-09-28_vorstand-und-aufsichtsrat-legen-platzierungspreis-der.pdf",
+          "doc_type": "Ad-hoc-Mitteilung",
+          "pdf_page": 1,
+          "printed_page": null,
+          "section": "Ad-hoc vom 28.09.2022 (Überschrift)",
+          "quote": "Vorstand und Aufsichtsrat legen Platzierungspreis der Vorzugsaktien"
+        }
+      ],
+      "test_focus": [
+        "Aggregation/Aufzählung",
+        "Multi-Hop"
+      ],
+      "expected_tools": [
+        "retrieval"
+      ],
+      "optional_tools": [
+        "periode"
+      ]
+    }
+  ]
+}

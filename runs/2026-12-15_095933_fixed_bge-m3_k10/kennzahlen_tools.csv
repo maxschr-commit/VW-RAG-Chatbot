@@ -1,0 +1,7 @@
+﻿Tool;fragen;ids;Context Precision;Context Recall;Context Recall (Fakten);Semantic Similarity;Judge: Korrektheit;Judge: Vollständigkeit;Judge: Belegtreue;Judge: Struktur/Prägnanz;Judge: Gesamt;Verhalten erfüllt;Antwortzeit gesamt [s];davon Retrieval [s];davon Denkphase [s];davon Antwort [s]
+glossar;4;E03, E04, E05, E06;0,229;0,375;0,25;0,543;2,25;1,5;2,5;2,25;2,125;0,5;75,555;8,98;64,14;2,43
+periode;4;E04, E05, E11, K05;0,387;0,275;0,083;0,608;2,25;1,5;2,5;2,75;2,25;0,5;97,715;10,642;82,792;4,275
+rechner;7;E07, E12, K01, K02, K03, K04, M01;0,506;0,478;0,495;0,791;2,0;1,571;2,286;2,429;2,071;0,571;151,726;12,66;133,041;6,021
+retrieval;29;E01, E02, E03, E04, E05, E06, E07, E08, E09, E10, E11, E12, E14, E15, K01, K02, K03, K04, K05, K06, M01, M02, M03, M04, M05, M06, M07, M08, M09;0,443;0,504;0,558;0,678;2,414;1,828;2,655;2,759;2,414;0,586;102,51;10,848;88,436;3,225
+rueckfrage;1;E13;0,0;0,0;0,0;0,111;2,0;1,0;2,0;2,0;1,75;0,0;37,34;8,15;29,03;0,16
+vergleich;8;E07, E08, K01, K02, K03, K05, M03, M05;0,499;0,412;0,496;0,746;2,0;1,5;2,375;2,75;2,156;0,5;151,284;14,614;129,901;6,768

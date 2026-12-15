@@ -2,7 +2,7 @@
 
 Ziel: Die Pipeline Runde für Runde nachvollziehbar verbessern und jede Änderung mit Daten aus dem
 Benchmark gegen das Golden Dataset (v1.3, 30 Fragen) begründen. Geplant waren zunächst 10 Iterationen;
-die Serie wurde danach auf 15 Runden erweitert (siehe Rundenplan).
+die Serie wurde danach auf 16 Runden erweitert (siehe Rundenplan).
 
 ## Spielregeln
 
@@ -42,9 +42,10 @@ Auswertung jeweils gesamt, je Schwierigkeit, je Prüfdimension, je Quellentyp un
 | 10 | + Tool `rueckfrage` | Nachfragen bei Mehrdeutigkeit | Verhalten besser |
 | 11 | Hybrid-Suche (BM25 + Vektor) | Retrieval | exakte Begriffe und Zahlen finden |
 | 12 | Reranker (Top 50 → 10) | Retrieval | Goldseiten knapp außerhalb der Top 10 |
-| 13 | Anzahl Chunks k | nur k | mehr Kontext |
-| 14 | anderes LLM | nur Modell | Antwortqualität |
-| 15 | Wiederholung der Endkonfiguration | nichts | Absicherung gegen Rauschen |
+| 13 | Reranker ohne Hybrid-Suche | BM25 aus | Braucht der Reranker die BM25-Kandidaten? |
+| 14 | Anzahl Chunks k | nur k | mehr Kontext |
+| 15 | anderes LLM | nur Modell | Antwortqualität |
+| 16 | Wiederholung der Endkonfiguration | nichts | Absicherung gegen Rauschen |
 
 Kandidaten ab Runde 5 (Priorität nach Datenlage): Tools (Rechner, Vergleich, Periode, Glossar, Rückfrage),
 Datum/Chatverlauf in den Prompt, Temperatur/Sampling, Systemprompt, k, hybride Suche (BM25 + Vektor),
@@ -69,6 +70,7 @@ Maschinenlesbar: `runs/kennzahlen_alle_laeufe.csv` (wird nach jedem Lauf automat
 | 10 | + Tool rueckfrage (glossar an, rechner aus) | 0,31 | 0,31 | 0,58 | 2,08 | 1,97 | 30 % | 98 s | behalten (Zielfrage 1,75 → 3,00, kein Schaden) |
 | 11 | Hybrid-Suche (Basis Runde 7 + rueckfrage) | 0,36 | 0,24 | 0,63 | 2,36 | 2,30 | 53 % | 90 s | vorläufig behalten (höchste Judge-Note, aber Fakten-Recall −0,08; Ausnahme, siehe Details) |
 | 12 | + Reranker bge-reranker-v2-m3 | 0,45 | 0,50 | 0,62 | 2,46 | 2,47 | 67 % | 88 s | behalten (Recall +0,26, Fakten-Recall +0,18, nichts schlechter) |
+| 13 | Reranker ohne Hybrid-Suche | 0,43 | 0,49 | 0,66 | 2,39 | 2,40 | 57 % | 100 s | Hybrid-Suche aus (im Rauschen, einfachere Pipeline) |
 
 ## Runden im Detail
 
@@ -407,3 +409,25 @@ Hebel = Summe der fehlenden Judge-Punkte bis zur Note 4 über alle betroffenen F
   Hybrid-Kandidaten 29 von 68. Den Sprung macht der Reranker, BM25 steuert nur zwei Seiten bei. Die Bedingung aus Runde 11 ist erfüllt:
   Die dort verlorenen Goldseiten (K03, K04, M09) sind zurück. Die Hybrid-Suche bleibt, ihr Beitrag ist aber klein.
 - **Entscheidung:** behalten. Stärkste Verbesserung des Retrievals seit dem Wechsel auf bge-m3, kein Wert über der Schwelle schlechter.
+
+### Runde 13: Reranker ohne Hybrid-Suche (Ablation)
+- **Anlass:** Auf Wunsch des Nutzers wird geprüft, ob die Hybrid-Suche neben dem Reranker noch nötig ist. Der Rundenplan verschiebt sich
+  dadurch um eins (k jetzt Runde 14, Modellwechsel 15, Wiederholung 16).
+- **Hypothese:** Den Sprung in Runde 12 macht der Reranker. Im Nachtest ohne LLM kam er mit Vektor-Kandidaten allein auf 27 statt 29
+  Goldseiten in den Top 10. Erwartet wird ein Ergebnis wie in Runde 12 im Rauschen. Dann ist die einfachere Pipeline ohne BM25
+  vorzuziehen: eine Abhängigkeit weniger, ein Index weniger im Speicher, weniger Fachjargon-Fehltreffer.
+- **Änderung:** gegenüber Runde 12 nur `config.HYBRID = False`. Der Reranker sortiert die 50 besten Treffer der Vektorsuche (je Suchanfrage,
+  auch in den Teilsuchen von `vergleich`) und übernimmt die besten 10.
+- **Lauf:** `runs/2026-12-15_095933_fixed_bge-m3_k10`
+- **Ergebnis (Runde 12 → 13):** Context Precision 0,45 → 0,43 · Context Recall 0,50 → 0,49 · Fakten-Recall 0,56 → 0,54 (alle unter der
+  Schwelle) · Judge gesamt 2,46 → 2,39 (−0,07) · Korrektheit 2,47 → 2,40 · Vollständigkeit 2,00 → 1,80 (−0,20, unter der Schwelle 0,25) ·
+  Belegtreue 2,63 → 2,63 · Verhalten 67 % → 57 % · Semantic Similarity 0,62 → 0,66 · Ø 88 → 100 s (Median 78 s). Goldseiten in den Top 10:
+  29 → 27, wie im Nachtest vorhergesagt.
+- **Einordnung:** Keine Kennzahl ändert sich über der Schwelle, die Hypothese ist bestätigt. Fast alle Werte zeigen aber leicht in
+  Richtung Runde 12. Gemessen an der Streuung genau dieser beiden Läufe ist der Rückgang bei der Vollständigkeit (−0,20 ± 0,18)
+  knapp auffällig. Die BM25-Kandidaten bringen also vermutlich einen kleinen Vorteil, der mit 30 Fragen nicht sicher messbar ist.
+  Bei den Fragen selbst sind die Unterschiede verstreut (E13 löst diesmal keine Rückfrage aus, 2,75 → 1,75, K03 2,75 → 2,00,
+  M03 2,00 → 2,50), ein klares Muster gibt es nicht.
+- **Entscheidung:** Hybrid-Suche aus, wie vor dem Lauf festgelegt: Bei gleichem Ergebnis gewinnt die einfachere Pipeline (kein BM25-Index im
+  Speicher, keine zusätzliche Abhängigkeit). `hybrid.py` bleibt im Code und lässt sich mit `config.HYBRID` wieder einschalten.
+  Gegenüber Runde 7 liegt der Stand bei Judge +0,22 und Korrektheit +0,30, beides an der Schwelle.
