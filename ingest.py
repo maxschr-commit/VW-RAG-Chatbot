@@ -87,6 +87,53 @@ def build_metadata(i: int, chunk: Document, strategy: str) -> dict:
     return meta
 
 
+# ---------------------------------------------------------------- Kopfzeilen (Runde 17)
+PERIODEN = {"Q1": "1. Quartal (Januar–März)", "H1": "1. Halbjahr (Januar–Juni)",
+            "9M": "9 Monate (Januar–September)", "GJ": "Geschäftsjahr"}
+_sections_cache: dict[str, list[tuple[int, str]]] = {}
+
+
+def sections(source: str) -> list[tuple[int, str]]:
+    """(Startseite, Abschnitt) aus den PDF-Lesezeichen; leer, wenn das PDF keine hat (nur die Geschäftsberichte haben welche)."""
+    if source not in _sections_cache:
+        out = []
+        try:
+            reader = PdfReader(source)
+
+            def walk(items, parents):
+                last = None
+                for it in items:
+                    if isinstance(it, list):
+                        walk(it, parents + ([last] if last else []))
+                        continue
+                    title = re.sub(r"\s+\d+$", "", " ".join(it.title.split()))   # „Der Vorstand 9“ → „Der Vorstand“
+                    last = title
+                    try:
+                        out.append((reader.get_destination_page_number(it) + 1, " › ".join(parents + [title])))
+                    except Exception:
+                        pass
+            walk(reader.outline, [])
+        except Exception:
+            pass
+        _sections_cache[source] = sorted(out, key=lambda x: x[0])
+    return _sections_cache[source]
+
+
+def header(source: str, meta: dict) -> str:
+    """Kopfzeile mit Herkunft, wird dem Chunk-Text vorangestellt – deterministisch, ohne LLM."""
+    name, year, dt = Path(source).stem, meta["year"], meta["doc_type"]
+    if dt == "Geschäftsbericht":
+        what = f"Geschäftsbericht {year} (Geschäftsjahr {year})"
+    elif dt in ("Zwischenbericht", "Pressemitteilung"):
+        p = re.search(r"(Q1|H1|9M|GJ)", name)
+        what = f"{dt} {PERIODEN.get(p.group(1), '') if p else ''} {year}".replace("  ", " ")
+    else:
+        m = re.match(r"AdHoc_(\d{4})-(\d\d)-(\d\d)_(.*)", name)
+        what = f"Ad-hoc-Mitteilung vom {m[3]}.{m[2]}.{m[1]}: {m[4].replace('-', ' ')}" if m else dt
+    sec = [s for start, s in sections(source) if start <= meta["page"]]
+    return f"[Volkswagen AG · {what} · Seite {meta['page']}" + (f" · Abschnitt: {sec[-1]}" if sec else "") + "]\n"
+
+
 _docs_cache: list[Document] | None = None
 
 
@@ -114,20 +161,25 @@ def chunks_from_existing(client, strategy: str, target: str) -> tuple[list[str],
     return None
 
 
-def ingest(strategy: str, embedding: str, reuse_chunks: bool = False) -> int:
+def ingest(strategy: str, embedding: str, reuse_chunks: bool = False, headers: bool = False) -> int:
     t0 = time.time()
     client = chromadb.PersistentClient(path=str(config.CHROMA_PATH))
-    name = config.collection_name(strategy, embedding)
+    name = config.collection_name(strategy, embedding, headers)
 
     loaded = chunks_from_existing(client, strategy, name) if reuse_chunks else None
     texts, metas = loaded or chunk_documents(strategy, t0)
+    if headers:                                   # gleiche Chunks wie ohne Kopfzeile, nur mit Herkunft davor
+        files = {p.name: str(p) for p in config.DATA_PATH.rglob("*.pdf")}
+        texts = [header(files[m["source"]], m) + t for t, m in zip(texts, metas)]
+        metas = [{**m, "headers": True} for m in metas]
+        print(f"Kopfzeilen ergänzt, Beispiel:\n  {texts[0][:200]!r} ({time.time() - t0:.0f}s)")
 
     if name in [c.name for c in client.list_collections()]:
         client.delete_collection(name)          # sauberer Neuaufbau, keine Altlasten
     collection = client.create_collection(
         name=name,
         embedding_function=get_embedding_function(embedding),
-        metadata={"embedding": embedding, "strategy": strategy, "hnsw:space": "cosine"},
+        metadata={"embedding": embedding, "strategy": strategy, "hnsw:space": "cosine", "headers": headers},
     )
 
     batch = 500
@@ -150,6 +202,8 @@ if __name__ == "__main__":
     ap.add_argument("--embedding", default=config.DEFAULT_EMBEDDING, choices=config.EMBEDDINGS)
     ap.add_argument("--reuse-chunks", action="store_true",
                     help="Chunks aus vorhandener Collection derselben Strategie übernehmen")
+    ap.add_argument("--headers", action="store_true",
+                    help="Kopfzeile mit Herkunft vor jeden Chunk (eigene Collection mit Suffix _hdr)")
     args = ap.parse_args()
     for s in args.strategy:
-        ingest(s, args.embedding, args.reuse_chunks)
+        ingest(s, args.embedding, args.reuse_chunks, args.headers)

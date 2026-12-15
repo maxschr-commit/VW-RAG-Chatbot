@@ -46,6 +46,7 @@ Auswertung jeweils gesamt, je Schwierigkeit, je Prüfdimension, je Quellentyp un
 | 14 | k = 15 (Basis Runde 12) | 0,43 | 0,52 | 0,68 | 2,43 | 2,47 | 63 % | 117 s | verworfen (Antworten gleich, 29 s langsamer) → k bleibt 10 |
 | 15 | + Chatverlauf | 0,46 | 0,50 | 0,63 | 2,48 | 2,47 | 57 % | 95 s | behalten (M08 1,25 → 4,00, Rest unberührt) |
 | 16 | + `periode` als Metadatenfilter | 0,48 | 0,51 | 0,62 | 2,47 | 2,53 | 63 % | 104 s | behalten (Goldseiten 29 → 32, kein Rückschritt) |
+| 17 | + Chunk-Überschriften | 0,46 | 0,52 | 0,68 | 2,53 | 2,47 | 73 % | 100 s | behalten (Fakten-Recall +0,06, bester Judge-Wert der Serie, kein Rückschritt) |
 | 14 | Anzahl Chunks k | nur k | mehr Kontext |
 | 15 | Chatverlauf | Folgefragen mit Kontext | Folgefrage beantwortbar |
 | 16 | `periode` als Metadatenfilter | gefilterte Teilsuche im passenden Bericht | richtiger Bericht bei Zeitbezug |
@@ -520,3 +521,27 @@ Das adressiert erst der Modellwechsel.
   Bei E04 und E05 bleibt die Goldseite draußen, obwohl der richtige Bericht jetzt unter den Kandidaten ist. Der Reranker hält andere Seiten
   für passender, das zielt auf Runde 17 (Kopfzeilen). Anders als der Textzusatz in Runde 6 verdrängt der Filter nichts.
 - **Entscheidung:** behalten. Kleiner, aber gezielter Gewinn ohne Rückschritt; die Mehrzeit liegt innerhalb der Schwelle.
+
+### Runde 17: Chunk-Überschriften
+- **Adressierte Schwachstelle:** Chunks wissen nicht, woher sie stammen. Die Kennzahlenübersicht (S. 2) ist eine reine Zahlentabelle; Jahr,
+  Bericht und Titel stehen oft in einem anderen Chunk. Fünf Geschäftsberichte haben fast dieselbe Tabelle und sind am Text nicht unterscheidbar.
+  Bei E04 und E05 lag der richtige Bericht in Runde 16 unter den Kandidaten, der Reranker wählte trotzdem andere Seiten.
+- **Hypothese:** Eine Kopfzeile mit Herkunft vor jedem Chunk gibt Embedding, BM25 und Reranker die fehlende Information. Erwartet werden
+  mehr Goldseiten bei Fragen mit Jahres- oder Berichtsbezug (Kennzahlentabellen, E01, K01, M07, E04, E05), ohne Verlust bei den übrigen.
+- **Änderung:** gegenüber Runde 16 nur `config.CHUNK_HEADERS = True`, also die neue Collection `vw_fixed_1000_250_bge-m3_hdr`
+  (`python ingest.py --strategy fixed --embedding bge-m3 --reuse-chunks --headers`, 8 Minuten). Gleiche 17.757 Chunks, davor z. B.
+  `[Volkswagen AG · Geschäftsbericht 2021 (Geschäftsjahr 2021) · Seite 2 · Abschnitt: Wesentliche Zahlen]`. Die Kopfzeile entsteht ohne LLM
+  aus Dateiname, Metadaten und – nur bei den Geschäftsberichten – den PDF-Lesezeichen. Sie geht auch an das Modell mit.
+  Eine LLM-generierte Variante (Contextual Retrieval) ist als optionale Runde vorgemerkt.- **Vortest (nur Suche):** Goldseiten in den Top 10: 32 → 29 von 68, also zunächst ein Rückgang.
+- **Lauf:** `runs/2026-12-15_153837_fixed_bge-m3_k10`
+- **Ergebnis (Runde 16 → 17):** **Fakten-Recall 0,62 → 0,68 (+0,06, über der Schwelle)** · Context Precision 0,48 → 0,46 · Context Recall
+  0,51 → 0,52 · Semantic Similarity 0,68 → 0,67 · **Judge gesamt 2,47 → 2,53** (bester Wert der Serie) · Korrektheit 2,53 → 2,47 ·
+  Vollständigkeit 1,93 → 2,07 (Tendenz, zwischen 1 und 2 SE) · Belegtreue 2,70 → 2,77 · Verhalten 63 % → 73 % · Ø 104 → 100 s.
+  Goldseiten im Kontext 32 → 30. Kein Wert verschlechtert sich über seiner Schwelle.
+- **Einordnung:** Die Goldseiten-Kennzahl und der Fakten-Recall laufen hier auseinander. Bei K06 („alle Ad-hocs 2022“) liegen nur noch 1 statt
+  3 Goldseiten im Kontext, der Fakten-Recall steigt aber von 0,38 auf 0,88: Die Kopfzeile trägt Datum und Titel jeder Ad-hoc, damit finden
+  sich andere Seiten mit denselben Fakten. Ähnlich E09 („Dies“, Tippfehler): 0 → 1 Goldseite, Judge 1,25 → 3,25. Die Kopfzeile allein löst
+  aber das Tabellenproblem nicht: Bei E01 und M07 bleibt die Kennzahlenübersicht (S. 2) draußen. Statt anderer Jahrgänge kommen jetzt
+  andere Seiten des richtigen Geschäftsberichts, weil alle Chunks eines Berichts dieselbe Kopfzeile tragen.
+- **Entscheidung:** behalten. Fakten-Recall steigt über der Schwelle, die Antwortwerte liegen alle gleich oder besser, nichts verschlechtert
+  sich über der Schwelle. Für das Tabellenproblem bleibt Contextual Retrieval (LLM-Kontext je Tabellenseite) die vorgemerkte Option.

@@ -102,6 +102,7 @@ def _manifest(cfg: RunConfig, g: dict, collection: str, n: int) -> dict:
                      "tools": ["retrieval", *rag.active_tools()], "features": dict(config.FEATURES),
                      "periode_suchzusatz": getattr(config, "PERIODE_SUCHZUSATZ", None),
                      "periode_filter": getattr(config, "PERIODE_FILTER", None),
+                     "chunk_headers": getattr(config, "CHUNK_HEADERS", None),
                      "glossar_extra": getattr(config, "GLOSSAR_EXTRA", None),
                      "hybrid": config.HYBRID, "hybrid_pool": config.HYBRID_POOL, "rrf_k": config.RRF_K,
                      "reranker": config.RERANK_MODEL if config.RERANK else None},

@@ -26,8 +26,12 @@ EMBEDDINGS = ["minilm", "bge-m3"]
 DEFAULT_EMBEDDING = "bge-m3"
 
 # Je Chunking-Strategie und Embedding eine eigene Collection, damit sich Experimente nicht vermischen
-def collection_name(strategy: str, embedding: str = DEFAULT_EMBEDDING) -> str:
-    return f"vw_{strategy}_{CHUNK_SIZE}_{CHUNK_OVERLAP}_{embedding}"
+def collection_name(strategy: str, embedding: str = DEFAULT_EMBEDDING, headers: bool | None = None) -> str:
+    headers = CHUNK_HEADERS if headers is None else headers
+    return f"vw_{strategy}_{CHUNK_SIZE}_{CHUNK_OVERLAP}_{embedding}" + ("_hdr" if headers else "")
+
+# Kopfzeile mit Herkunft (Bericht, Zeitraum, Seite, Abschnitt) vor jedem Chunk; eigene Collection mit Suffix _hdr (Runde 17)
+CHUNK_HEADERS = True
 
 # Retrieval
 N_RESULTS = 10
