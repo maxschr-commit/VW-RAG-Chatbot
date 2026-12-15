@@ -68,7 +68,7 @@ PERIODE_SUCHZUSATZ = False
 # glossar: so viele zusätzliche Chunks aus der Fachbegriff-Suche werden an die k Treffer angehängt
 GLOSSAR_EXTRA = 3
 # Hybrid-Suche (Runde 11): Vektorsuche + BM25, je HYBRID_POOL Kandidaten, gemischt per Reciprocal Rank Fusion
-HYBRID = False              # Runde 11–12 an, Runde 13: Reranker allein (nur Vektor-Kandidaten)
+HYBRID = True               # Runde 11 an; Runde 13 ohne getestet: Suche 27 statt 29 Goldseiten → bleibt an
 HYBRID_POOL = 50
 RRF_K = 60                  # Standardwert aus der Literatur, nicht auf das Dataset abgestimmt
 # Reranker (Runde 12): sortiert alle Kandidaten einer Suchanfrage (bis 2 × HYBRID_POOL) neu, statt sie per RRF zu mischen

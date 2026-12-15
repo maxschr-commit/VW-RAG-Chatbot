@@ -43,6 +43,7 @@ Auswertung jeweils gesamt, je Schwierigkeit, je Prüfdimension, je Quellentyp un
 | 11 | Hybrid-Suche (BM25 + Vektor) | Retrieval | exakte Begriffe und Zahlen finden |
 | 12 | Reranker (Top 50 → 10) | Retrieval | Goldseiten knapp außerhalb der Top 10 |
 | 13 | Reranker ohne Hybrid-Suche | BM25 aus | Braucht der Reranker die BM25-Kandidaten? |
+| 14 | k = 15 (Basis Runde 12) | 0,43 | 0,52 | 0,68 | 2,43 | 2,47 | 63 % | 117 s | verworfen (Antworten gleich, 29 s langsamer) → k bleibt 10 |
 | 14 | Anzahl Chunks k | nur k | mehr Kontext |
 | 15 | anderes LLM | nur Modell | Antwortqualität |
 | 16 | Wiederholung der Endkonfiguration | nichts | Absicherung gegen Rauschen |
@@ -431,3 +432,27 @@ Hebel = Summe der fehlenden Judge-Punkte bis zur Note 4 über alle betroffenen F
 - **Entscheidung:** Hybrid-Suche aus, wie vor dem Lauf festgelegt: Bei gleichem Ergebnis gewinnt die einfachere Pipeline (kein BM25-Index im
   Speicher, keine zusätzliche Abhängigkeit). `hybrid.py` bleibt im Code und lässt sich mit `config.HYBRID` wieder einschalten.
   Gegenüber Runde 7 liegt der Stand bei Judge +0,22 und Korrektheit +0,30, beides an der Schwelle.
+- **Korrektur nach Diskussion mit dem Nutzer: Hybrid-Suche bleibt an.** Die Regel „bei Gleichstand gewinnt die einfachere Pipeline“ setzt einen
+  echten Gleichstand voraus, und den gibt es hier nicht. (1) Die Suche ist deterministisch, sie liefert bei gleicher Frage immer dieselben Treffer. Ihr Vorteil von 29 gegenüber 27 Goldseiten in den Top 10 ist klein,
+  aber kein Zufall. (2) Fast alle Kennzahlen zeigen in dieselbe Richtung. (3) Die Kosten spürt kein Nutzer: Die Suche dauert gleich lang
+  (11,3 s mit, 10,8 s ohne), dazu kommen nur ein Index im Speicher und ein kleines Paket. Die längere Gesamtzeit in Runde 13 kommt vom LLM, das
+  unterschiedlich lange denkt. Ziel ist die beste, nicht die kleinste Pipeline. Ein Ergebnis im Rauschen heißt nicht automatisch,
+  dass beide Varianten gleich gut sind. Basis für Runde 14 ist damit Runde 12.
+
+### Runde 14: Anzahl Chunks k = 15 statt 10
+- **Adressierte Schwachstelle:** Multi-Hop- und Prognosefragen brauchen bis zu 8 Quellseiten. Mit k = 10 und den Teilsuchen von `vergleich`
+  bleibt für jede Seite wenig Platz (K06: 0 von 8, K02: 3 von 5).
+- **Hypothese:** Nach dem Reranker sind auch die Plätze 11–15 meist relevant. Mehr Kontext sollte Vollständigkeit und Fakten-Recall heben.
+  Risiko: Das 4B-Modell verarbeitet längeren Kontext schlechter und denkt länger.
+- **Änderung:** gegenüber Runde 12 nur k = 15 (`--k 15`). Alles andere ist gleich, auch Hybrid-Suche und Reranker.
+- **Vortest (nur Suche):** Goldseiten im Kontext 29 → 31 von 68 (E02, K04). 50 % mehr Kontext bringt also nur 2 Goldseiten mehr.
+  Erwartet wird deshalb ein kleiner Effekt.
+- **Lauf:** `runs/2026-12-15_112805_fixed_bge-m3_k15`
+- **Ergebnis (Runde 12 → 14):** **Fakten-Recall 0,56 → 0,62 (+0,06, über der Schwelle)** · Context Recall 0,50 → 0,52 · Context Precision
+  0,45 → 0,43 · Semantic Similarity 0,62 → 0,68 · Judge gesamt 2,46 → 2,43 (−0,03) · Korrektheit 2,47 → 2,47 · Vollständigkeit 2,00 → 1,87 ·
+  Verhalten 67 % → 63 % · **Ø 88 → 117 s (+29 s, über der Schwelle)**. Goldseiten im Kontext 29 → 31. Das Modell denkt im Mittel 29 % länger.
+- **Einordnung:** Mehr Fakten kommen im Kontext an, aber nicht in den Antworten. Die Judge-Noten der einzelnen Fragen schwanken stark in
+  beide Richtungen (M03 +1,50, K01 +0,75 gegen E12 −2,25 mit einer unnötigen Rückfrage, M04 −1,75), im Mittel bleibt nichts übrig.
+  Wie in Runde 9 ist das 4B-Modell der Engpass: Es verwertet zusätzlichen Kontext nicht.
+- **Entscheidung:** verworfen, k bleibt 10. Die Antwortqualität ändert sich nicht, die Antwortzeit steigt über der Schwelle. Mit einem
+  stärkeren Modell (Runde 15) kann sich das umkehren, k = 15 wird dann erneut geprüft.
