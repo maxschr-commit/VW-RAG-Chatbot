@@ -1,0 +1,4 @@
+﻿schwierigkeit;fragen;ids;Context Precision;Context Recall;Context Recall (Fakten);Semantic Similarity;Judge: Korrektheit;Judge: Vollständigkeit;Judge: Belegtreue;Judge: Struktur/Prägnanz;Judge: Gesamt;Verhalten erfüllt;Antwortzeit gesamt [s];davon Retrieval [s];davon Denkphase [s];davon Antwort [s]
+einfach;15;E01, E02, E03, E04, E05, E06, E07, E08, E09, E10, E11, E12, E13, E14, E15;0,375;0,5;0,524;0,607;2,6;2,0;2,933;2,6;2,533;0,6;84,779;11,647;70,911;2,221
+mittel;9;M01, M02, M03, M04, M05, M06, M07, M08, M09;0,516;0,574;0,852;0,686;2,889;2,111;2,556;3,0;2,639;0,778;96,822;13,02;81,547;2,253
+komplex;6;K01, K02, K03, K04, K05, K06;0,65;0,443;0,485;0,852;1,833;1,5;2,333;2,5;2,042;0,5;161,252;15,893;136,082;9,277

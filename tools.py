@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import ast
 import operator
+import json
 import re
 from datetime import date
 
@@ -112,6 +113,23 @@ def periode(query: str, today: date) -> dict | None:
             notes.append(f"{p['text']}: Quelle {BERICHT[p['periode']]} {p['jahr']}")
     zusatz = " ".join(dict.fromkeys(p["text"] for p in periods))
     return {"zeitraeume": periods, "hinweise": list(dict.fromkeys(notes)), "suchzusatz": zusatz}
+
+
+def berichtsfilter(per: dict | None, query: str = "") -> list[dict]:
+    """Metadatenfilter für die Berichte, in denen die erkannten Zeiträume stehen (Runde 16).
+
+    GJ → Geschäftsbericht des Jahres · Q1/H1/9M → Zwischenberichte des Jahres · Q4 → beides (Q4 = GJ − 9M) ·
+    Monat → alle Dokumente des Jahres. Nennt die Frage selbst einen Dokumenttyp („Ad-hoc“, „Zwischenbericht“ …),
+    gilt dieser. Die Metadaten kennen nur Typ und Jahr, nicht das Quartal.
+    """
+    named = [d for d, pat in DOKTYPEN.items() if re.search(pat, query.lower())]
+    out = []
+    for p in (per or {}).get("zeitraeume", []):
+        y, t = p["jahr"], p["periode"]
+        types = {"GJ": ["Geschäftsbericht"], "Q4": ["Geschäftsbericht", "Zwischenbericht"],
+                 "Monat": [None]}.get(t, ["Zwischenbericht"])
+        out += [_f(y, d) for d in (named or types)]
+    return list({json.dumps(w, sort_keys=True): w for w in out}.values())
 
 
 # ---------------------------------------------------------------- glossar

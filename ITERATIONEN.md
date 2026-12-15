@@ -45,6 +45,7 @@ Auswertung jeweils gesamt, je Schwierigkeit, je Prüfdimension, je Quellentyp un
 | 13 | Reranker ohne Hybrid-Suche | BM25 aus | Braucht der Reranker die BM25-Kandidaten? |
 | 14 | k = 15 (Basis Runde 12) | 0,43 | 0,52 | 0,68 | 2,43 | 2,47 | 63 % | 117 s | verworfen (Antworten gleich, 29 s langsamer) → k bleibt 10 |
 | 15 | + Chatverlauf | 0,46 | 0,50 | 0,63 | 2,48 | 2,47 | 57 % | 95 s | behalten (M08 1,25 → 4,00, Rest unberührt) |
+| 16 | + `periode` als Metadatenfilter | 0,48 | 0,51 | 0,62 | 2,47 | 2,53 | 63 % | 104 s | behalten (Goldseiten 29 → 32, kein Rückschritt) |
 | 14 | Anzahl Chunks k | nur k | mehr Kontext |
 | 15 | Chatverlauf | Folgefragen mit Kontext | Folgefrage beantwortbar |
 | 16 | `periode` als Metadatenfilter | gefilterte Teilsuche im passenden Bericht | richtiger Bericht bei Zeitbezug |
@@ -496,3 +497,26 @@ Das adressiert erst der Modellwechsel.
   `qwen3:4b` bei Temperatur 0,6. Sie erklärt, warum sich Effekte unter etwa ±0,2 mit 30 Fragen nicht sicher messen lassen.
 - **Entscheidung:** behalten. Die Zielfrage ist gelöst, sonst ändert sich nichts. Im Chat (`app.py`) ist das die wichtigste Verbesserung
   für Folgefragen.
+
+### Runde 16: `periode` als Metadatenfilter
+- **Adressierte Schwachstelle:** richtiger Zeitraum, falscher Bericht. Bei „Marge nach 9 Monaten dieses Jahr?“ (E05) oder „Mitte 2024“ (E04)
+  findet die Suche ähnliche Passagen aus anderen Jahrgängen.
+- **Hypothese:** Eine zusätzliche Suche nur im passenden Bericht bringt dessen Seiten in die Auswahl des Rerankers. In Runde 6 hat der
+  Zeitraum als Textzusatz Treffer verdrängt. Diesmal kommen die gefilterten Treffer nur als weitere Kandidaten in denselben Pool, der
+  Reranker entscheidet. Erwartet werden mehr Goldseiten bei Fragen mit genau einem Zeitraum, ohne Verlust bei den übrigen.
+- **Änderung:** gegenüber Runde 15 nur `config.PERIODE_FILTER = True` (`tools.berichtsfilter`). Für jede Frage, die `periode` erkennt und
+  `vergleich` nicht übernimmt, gilt folgende Zuordnung: Geschäftsjahr → Geschäftsbericht des Jahres, Q1/H1/9M → Zwischenberichte des Jahres,
+  Q4 → beides, Monat → alle Dokumente des Jahres. Nennt die Frage einen Dokumenttyp („Ad-hoc“, „Zwischenbericht“), gilt dieser. Je Filter
+  kommen 50 Vektor- und 50 BM25-Kandidaten hinzu. Betroffen sind 18 Fragen.
+- **Nebenkorrektur:** Bei Folgefragen ohne `vergleich` suchte die Pipeline bisher mit der Originalfrage statt mit der um den Verlauf
+  ergänzten Frage. In Runde 15 betraf das keine Frage (M08 läuft über `vergleich`), es ist jetzt behoben.
+- **Vortest (nur Suche):** Goldseiten in den Top 10: 29 → 32 von 68, alle drei neu bei K06 („alle Ad-hocs 2022“). Bei E04 und E05 ist der
+  passende Bericht jetzt unter den Kandidaten, der Reranker wählt die Goldseite aber trotzdem nicht. Erwartet wird ein kleiner Effekt.
+- **Lauf:** `runs/2026-12-15_132940_fixed_bge-m3_k10`
+- **Ergebnis (Runde 15 → 16):** Context Precision 0,46 → 0,48 · Context Recall 0,50 → 0,51 · Fakten-Recall 0,59 → 0,62 · Semantic Similarity
+  0,63 → 0,68 · Judge gesamt 2,48 → 2,47 · Korrektheit 2,47 → 2,53 · Vollständigkeit 1,90 → 1,93 · Verhalten 57 % → 63 % · Ø 95 → 104 s
+  (+9 s, innerhalb der Schwelle). Goldseiten im Kontext 29 → 32, wie im Vortest. Alle Unterschiede bei den Antworten liegen im Rauschen.
+- **Einordnung:** Der Effekt sitzt fast ganz bei K06 („alle Ad-hocs 2022“): 3 statt 0 Goldseiten, Fakten-Recall 0 → 0,38, Judge 1,50 → 2,00.
+  Bei E04 und E05 bleibt die Goldseite draußen, obwohl der richtige Bericht jetzt unter den Kandidaten ist. Der Reranker hält andere Seiten
+  für passender, das zielt auf Runde 17 (Kopfzeilen). Anders als der Textzusatz in Runde 6 verdrängt der Filter nichts.
+- **Entscheidung:** behalten. Kleiner, aber gezielter Gewinn ohne Rückschritt; die Mehrzeit liegt innerhalb der Schwelle.

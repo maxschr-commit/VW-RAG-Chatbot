@@ -71,21 +71,33 @@ def _get_collection(name: str):
     return _collections[name]
 
 
-def _search(collection, query: str, n_results: int, where: dict | None = None) -> list[dict]:
-    """Eine Suchanfrage: Vektorsuche, mit config.HYBRID zusätzlich BM25 (Fusion per RRF), mit config.RERANK neu sortiert."""
+def _search(collection, query: str, n_results: int, where: dict | None = None,
+            extra_wheres: list[dict] | tuple = ()) -> list[dict]:
+    """Eine Suchanfrage: Vektorsuche, mit config.HYBRID zusätzlich BM25 (Fusion per RRF), mit config.RERANK neu sortiert.
+
+    extra_wheres (nur mit Reranker): dieselbe Anfrage zusätzlich in gefilterten Teilmengen suchen, z. B. im Bericht des
+    gefragten Zeitraums. Alle Kandidaten landen in einem Pool, der Reranker wählt daraus – keine festen Plätze je Filter.
+    """
     pool = max(config.HYBRID_POOL, n_results) if config.HYBRID or config.RERANK else n_results
-    res = collection.query(query_texts=[query], n_results=pool, **({"where": where} if where else {}))
-    # res enthält je Liste einen Eintrag pro Anfrage -> [0] = Treffer unserer einen Anfrage
-    vec = [(cid, {"text": doc, "meta": meta, "distance": dist})
-           for cid, doc, meta, dist in zip(res["ids"][0], res["documents"][0], res["metadatas"][0], res["distances"][0])]
-    rankings = [vec] + ([hybrid.bm25_search(collection, query, pool, where)] if config.HYBRID else [])
+    rankings = []
+    for w in [where, *(extra_wheres if config.RERANK else ())]:
+        try:
+            res = collection.query(query_texts=[query], n_results=pool, **({"where": w} if w else {}))
+        except Exception:                                   # Filter ohne Treffer
+            continue
+        # res enthält je Liste einen Eintrag pro Anfrage -> [0] = Treffer unserer einen Anfrage
+        rankings.append([(cid, {"text": doc, "meta": meta, "distance": dist}) for cid, doc, meta, dist
+                         in zip(res["ids"][0], res["documents"][0], res["metadatas"][0], res["distances"][0])])
+        if config.HYBRID:
+            rankings.append(hybrid.bm25_search(collection, query, pool, w))
     if config.RERANK:
-        return rerank.rerank(query, hybrid.fuse(rankings, 2 * pool, config.RRF_K), n_results)
+        return rerank.rerank(query, hybrid.fuse(rankings, len(rankings) * pool, config.RRF_K), n_results)
     return hybrid.fuse(rankings, n_results, config.RRF_K)
 
 
-def retrieve(query: str, collection_name: str, n_results: int = config.N_RESULTS) -> list[dict]:
-    return _search(_get_collection(collection_name), query, n_results)
+def retrieve(query: str, collection_name: str, n_results: int = config.N_RESULTS,
+             extra_wheres: list[dict] | tuple = ()) -> list[dict]:
+    return _search(_get_collection(collection_name), query, n_results, extra_wheres=extra_wheres)
 
 
 def retrieve_multi(queries: list[str | tuple[str, dict | None]], collection_name: str, n_results: int) -> list[dict]:
@@ -264,7 +276,11 @@ def run(query: str, collection_name: str, n_results: int = config.N_RESULTS,
     queries = list(dict.fromkeys(queries))
     if vgl:
         queries += [(s["suche"], s["filter"]) for s in vgl["teilsuchen"]]
-    hits = (retrieve(query, collection_name, n_results) if len(queries) == 1
+    # Runde 16: ohne Vergleich zusätzlich im Bericht des erkannten Zeitraums suchen (Filter statt Textzusatz, vgl. Runde 6)
+    wheres = tools.berichtsfilter(per, context_q) if per and not vgl and config.PERIODE_FILTER else []
+    if wheres:
+        yield "tool", {"tool": "periode", "eingabe": "Berichtsfilter", "ergebnis": wheres}
+    hits = (retrieve(queries[0], collection_name, n_results, extra_wheres=wheres) if len(queries) == 1
             else retrieve_multi(queries, collection_name, n_results))
     # glossar: Suche mit Fachbegriffen ERGÄNZT die Treffer (bis GLOSSAR_EXTRA zusätzliche Chunks), statt Plätze der
     # Originalsuche zu belegen – Lehre aus Runde 6 (Verdrängung von Pflichtzahlen-Chunks)

@@ -65,6 +65,8 @@ FEATURES = {
 }
 # periode: Zeitraum auch an die Suchanfrage anhängen? Runde 6 (ja) senkte den Fakten-Recall → ab Runde 7 nur Prompt-Hinweise
 PERIODE_SUCHZUSATZ = False
+# periode: Kandidaten zusätzlich gefiltert im passenden Bericht suchen; der Reranker wählt aus allen (Runde 16)
+PERIODE_FILTER = True
 # glossar: so viele zusätzliche Chunks aus der Fachbegriff-Suche werden an die k Treffer angehängt
 GLOSSAR_EXTRA = 3
 # Hybrid-Suche (Runde 11): Vektorsuche + BM25, je HYBRID_POOL Kandidaten, gemischt per Reciprocal Rank Fusion
