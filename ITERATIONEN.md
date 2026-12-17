@@ -51,6 +51,8 @@ Auswertung jeweils gesamt, je Schwierigkeit, je Prüfdimension, je Quellentyp un
 | 19 | Contextual Retrieval | LLM-Kontextsatz je zahlenlastigem Chunk (≥ 15 % Ziffern, neu indexieren) | Kennzahlentabellen auffindbar |
 | 20 | Modellwechsel: `gpt-oss-120b` über die Cerebras-API | nur Modell | Antwortqualität |
 | 21 | + RePrompter (nur Vortest) | – | – | – | – | – | – | – | verworfen ohne Benchmark (Vortests: Goldseiten 37 → 34–38, Fakten-Recall 0,68 → 0,57–0,64) |
+| (22a) | Wiederholung Endkonfiguration 1/2 | 0,45 | 0,55 | 0,73 | 2,79 | 2,63 | 77 % | 15 s | Schwankungsmessung |
+| (22b) | Wiederholung Endkonfiguration 2/2 | 0,45 | 0,55 | 0,78 | 2,73 | 2,80 | 80 % | 15 s | Schwankungsmessung |
 | 21 | RePrompter (Anfrage für die Suche umformulieren) | Suchanfrage | mehr Goldseiten bei unscharfen Fragen |
 | 22 | Wiederholung der Endkonfiguration (2 Läufe) | nichts | Absicherung gegen Rauschen |
 
@@ -644,4 +646,30 @@ Das adressiert erst der Modellwechsel.
   schlechter. Hybrid-Suche und Reranker gleichen Umgangssprache bereits weitgehend aus; zusätzliche Formulierungen bringen vor allem
   Kandidaten aus anderen Berichten in den Pool (dasselbe Muster wie Runde 6 und 8). Weiteres Nachschärfen des Prompts am Dataset wäre eine
   fragespezifische Optimierung. Der Code bleibt mit `FEATURES["reprompter"] = False` erhalten. Endkonfiguration ist damit Runde 20.
+
+### Runde 22: Wiederholung der Endkonfiguration (2 Bestätigungsläufe)
+- **Zweck:** Absicherung gegen Rauschen. Endkonfiguration = Runde 20 (Fixed + bge-m3 mit Kopfzeilen, Hybrid-Suche + Reranker, k = 10,
+  Tools periode/vergleich/auflistung/rueckfrage, Chatverlauf, `gpt-oss-120b` über Cerebras). Keine Änderung am Code.
+- **Läufe:** `runs/2026-12-17_190456_fixed_bge-m3_k10` (Runde 20), `runs/2026-12-17_201749_fixed_bge-m3_k10`,
+  `runs/2026-12-17_202547_fixed_bge-m3_k10`
+
+| Kennzahl | Runde 20 | Wdh. 1 | Wdh. 2 | Mittel | Spanne |
+|---|---|---|---|---|---|
+| Judge gesamt | 2,66 | 2,79 | 2,73 | **2,73** | 0,13 |
+| Korrektheit | 2,57 | 2,63 | 2,80 | 2,67 | 0,23 |
+| Vollständigkeit | 2,40 | 2,47 | 2,33 | 2,40 | 0,13 |
+| Belegtreue | 2,70 | 3,00 | 2,77 | 2,82 | 0,30 |
+| Verhalten erfüllt | 73 % | 77 % | 80 % | 77 % | 7 pp |
+| Context Recall / Fakten-Recall | 0,55 / 0,68 | 0,55 / 0,68 | 0,55 / 0,68 | 0,55 / 0,68 | 0 |
+| Goldseiten im Kontext (von 68) | 37 | 37 | 37 | 37 | 0 |
+| Semantic Similarity | 0,74 | 0,73 | 0,78 | 0,75 | 0,05 |
+| Ø Antwortzeit | 14 s | 15 s | 15 s | 15 s | 1 s |
+| Kosten Cerebras je Lauf | 0,061 $ | 0,059 $ | 0,058 $ | 0,059 $ | – |
+
+- **Einordnung:** Das Retrieval ist vollständig reproduzierbar (Goldseiten, Recall und Fakten-Recall identisch). Die Antwortwerte schwanken
+  innerhalb der bekannten Schwellen (Judge-Spanne 0,13 bei Schwelle ±0,20, Korrektheit 0,23 bei ±0,30). Die Rückschritte aus Runde 20 bei
+  M08 (1,50 → 4,00 / 4,00) und E13 (2,00 → 3,75 / 3,75) waren Zufall: In beiden Wiederholungen sind die Antworten wieder richtig. Über drei
+  Läufe liegt die Endkonfiguration bei Judge 2,73 und Korrektheit 2,67, gegenüber Runde 18 (lokales qwen3:4b) bei 2,59 und 2,57 und der
+  Baseline (Runde 1) bei 1,73 und 1,37.
+- **Entscheidung:** Endkonfiguration bestätigt.
 
