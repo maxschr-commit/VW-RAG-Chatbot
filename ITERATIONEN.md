@@ -50,8 +50,9 @@ Auswertung jeweils gesamt, je Schwierigkeit, je Prüfdimension, je Quellentyp un
 | 18 | Auflistungs-Tool | alle Dokumente eines Typs/Jahres | Aufzählungsfragen |
 | 19 | Contextual Retrieval | LLM-Kontextsatz je zahlenlastigem Chunk (≥ 15 % Ziffern, neu indexieren) | Kennzahlentabellen auffindbar |
 | 20 | Modellwechsel: `gpt-oss-120b` über die Cerebras-API | nur Modell | Antwortqualität |
+| 21 | + RePrompter (nur Vortest) | – | – | – | – | – | – | – | verworfen ohne Benchmark (Vortests: Goldseiten 37 → 34–38, Fakten-Recall 0,68 → 0,57–0,64) |
 | 21 | RePrompter (Anfrage für die Suche umformulieren) | Suchanfrage | mehr Goldseiten bei unscharfen Fragen |
-| 22 | Wiederholung der Endkonfiguration | nichts | Absicherung gegen Rauschen |
+| 22 | Wiederholung der Endkonfiguration (2 Läufe) | nichts | Absicherung gegen Rauschen |
 
 Kandidaten ab Runde 5 (Priorität nach Datenlage): Tools (Rechner, Vergleich, Periode, Glossar, Rückfrage),
 Datum/Chatverlauf in den Prompt, Temperatur/Sampling, Systemprompt, k, hybride Suche (BM25 + Vektor),
@@ -620,4 +621,27 @@ Das adressiert erst der Modellwechsel.
   größere Modell nicht.
 - **Entscheidung:** behalten. Kein Wert verschlechtert sich über seiner Schwelle, die Vollständigkeit steigt über der Schwelle, und die
   Antwortzeit sinkt um den Faktor 7 bei Kosten von wenigen Cent je Lauf. Die lokale Variante bleibt über `LLM_PROVIDER = "ollama"` erhalten.
+
+### Runde 21: RePrompter (Suchanfrage in Berichtssprache, Cloud-Modell)
+- **Adressierte Schwachstelle:** Nutzerfragen sind umgangssprachlich, abgekürzt oder unvollständig („NCF Auto 2024“, „Nachsteuerergebnis“,
+  Folgefragen). Die Berichte verwenden Fachbegriffe und ausgeschriebene Zeiträume. Diese Lücke verhindert, dass Goldseiten in den Pool kommen.
+- **Hypothese:** Das Cloud-Modell (`gpt-oss-120b`) schreibt die Frage vor der Suche so um, wie die Stelle im Bericht formuliert wäre
+  (Fachbegriffe, Zeitraum, Folgefrage aufgelöst, Namen unverändert). Die Umformulierung liefert zusätzliche Kandidaten; der Reranker bewertet
+  weiter mit der Nutzerfrage. Erwartet: mehr Goldseiten und höherer Fakten-Recall bei Fachjargon und Folgefragen. Allgemeiner Ansatz statt
+  des festen Glossars aus Runde 8.
+- **Änderung:** gegenüber Runde 20 nur `FEATURES["reprompter"] = True` (`rag.reprompt`, Prompt `REPROMPT`, `reasoning_effort = low`,
+  JSON-Ausgabe). Ein zusätzlicher API-Aufruf je Frage.
+- **Vortest (nur Suche, 30 Fragen):** Variante A – Umformulierung ersetzt die Suchanfrage und steuert den Reranker: Goldseiten 37 → 38,
+  Fakten-Recall 0,68 → 0,63 (Namen gingen verloren, z. B. E09 „Dies“, E11). Variante B – Umformulierung nur als zusätzliche Kandidaten,
+  Namen ausdrücklich übernehmen: Goldseiten 37 → 37, Fakten-Recall 0,68 → 0,64 (E01 und K04 verlieren Chunks, weil der größere Pool die
+  Reranker-Auswahl verschiebt). Einzelne Umformulierungen erfinden Zeiträume (E10: 2024 → 2026).
+- **Nachbesserung (allgemein, nicht fragespezifisch):** Nutzerfrage bleibt immer Teil der Suchanfrage (Frage + Umformulierung), Prompt verlangt
+  Namen/Zahlen wörtlich zu übernehmen und keine Zeiträume zu erfinden, `reasoning_effort` low → medium, Temperatur 1,0 → 0.
+- **Vortest 2:** Reranker mit Frage + Umformulierung: Goldseiten 37 → 34, Fakten-Recall 0,68 → 0,57. Reranker nur mit der Frage: Goldseiten
+  37 → 36, Fakten-Recall 0,68 → 0,61. Die Zeiträume stimmen jetzt, aber die Regel „Tippfehler korrigieren“ macht aus „Dies“ (Diess)
+  „Daimler“, und die Fachbegriffe ziehen Kandidaten aus anderen Berichten in den Pool, die der Reranker dann vorzieht.
+- **Entscheidung:** verworfen ohne Benchmark-Lauf. Alle drei Varianten liegen im Vortest bei Goldseiten und Fakten-Recall gleich oder
+  schlechter. Hybrid-Suche und Reranker gleichen Umgangssprache bereits weitgehend aus; zusätzliche Formulierungen bringen vor allem
+  Kandidaten aus anderen Berichten in den Pool (dasselbe Muster wie Runde 6 und 8). Weiteres Nachschärfen des Prompts am Dataset wäre eine
+  fragespezifische Optimierung. Der Code bleibt mit `FEATURES["reprompter"] = False` erhalten. Endkonfiguration ist damit Runde 20.
 

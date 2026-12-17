@@ -82,7 +82,13 @@ FEATURES = {
     "rechner": False,      # LLM-Tool: exakte Arithmetik (Function Calling) (Runde 9: vorläufig zurückgenommen, Retest nach Runde 12)
     "auflistung": True,    # Tool: Aufzählungsfragen über Dokumente per Metadaten (Runde 18)
     "rueckfrage": True,    # LLM-Tool: Rückfrage bei nicht auflösbarer Mehrdeutigkeit (Runde 10)
+    "reprompter": False,   # LLM formuliert die Frage vor der Suche in Berichtssprache um (Runde 21)
 }
+# reprompter: Denktiefe des Umformulierungs-Aufrufs (kurze Aufgabe → niedrig, spart Zeit)
+REPROMPT_REASONING = "medium"
+REPROMPT_TEMPERATURE = 0.0                # Umformulierung soll stabil/reproduzierbar sein
+# reprompter: Reranker bewertet mit Nutzerfrage + Umformulierung (True) oder nur mit der Nutzerfrage (False)
+REPROMPT_RERANK = False
 # periode: Zeitraum auch an die Suchanfrage anhängen? Runde 6 (ja) senkte den Fakten-Recall → ab Runde 7 nur Prompt-Hinweise
 PERIODE_SUCHZUSATZ = False
 # periode: Kandidaten zusätzlich gefiltert im passenden Bericht suchen; der Reranker wählt aus allen (Runde 16)

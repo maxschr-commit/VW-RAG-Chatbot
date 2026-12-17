@@ -81,32 +81,36 @@ def _get_collection(name: str):
 
 
 def _search(collection, query: str, n_results: int, where: dict | None = None,
-            extra_wheres: list[dict] | tuple = ()) -> list[dict]:
+            extra_wheres: list[dict] | tuple = (), alt_queries: list[str] | tuple = ()) -> list[dict]:
     """Eine Suchanfrage: Vektorsuche, mit config.HYBRID zusätzlich BM25 (Fusion per RRF), mit config.RERANK neu sortiert.
 
     extra_wheres (nur mit Reranker): dieselbe Anfrage zusätzlich in gefilterten Teilmengen suchen, z. B. im Bericht des
     gefragten Zeitraums. Alle Kandidaten landen in einem Pool, der Reranker wählt daraus – keine festen Plätze je Filter.
+
+    alt_queries: Kandidaten zusätzlich mit diesen Formulierungen suchen (nur mit Reranker; z. B. die Originalfrage neben der
+    RePrompter-Fassung). Der Reranker bewertet alle Kandidaten mit `query`.
     """
     pool = max(config.HYBRID_POOL, n_results) if config.HYBRID or config.RERANK else n_results
     rankings = []
-    for w in [where, *(extra_wheres if config.RERANK else ())]:
-        try:
-            res = collection.query(query_texts=[query], n_results=pool, **({"where": w} if w else {}))
-        except Exception:                                   # Filter ohne Treffer
-            continue
-        # res enthält je Liste einen Eintrag pro Anfrage -> [0] = Treffer unserer einen Anfrage
-        rankings.append([(cid, {"text": doc, "meta": meta, "distance": dist}) for cid, doc, meta, dist
-                         in zip(res["ids"][0], res["documents"][0], res["metadatas"][0], res["distances"][0])])
-        if config.HYBRID:
-            rankings.append(hybrid.bm25_search(collection, query, pool, w))
+    for q in [query, *(alt_queries if config.RERANK else ())]:
+        for w in [where, *(extra_wheres if config.RERANK else ())]:
+            try:
+                res = collection.query(query_texts=[q], n_results=pool, **({"where": w} if w else {}))
+            except Exception:                               # Filter ohne Treffer
+                continue
+            # res enthält je Liste einen Eintrag pro Anfrage -> [0] = Treffer unserer einen Anfrage
+            rankings.append([(cid, {"text": doc, "meta": meta, "distance": dist}) for cid, doc, meta, dist
+                             in zip(res["ids"][0], res["documents"][0], res["metadatas"][0], res["distances"][0])])
+            if config.HYBRID:
+                rankings.append(hybrid.bm25_search(collection, q, pool, w))
     if config.RERANK:
         return rerank.rerank(query, hybrid.fuse(rankings, len(rankings) * pool, config.RRF_K), n_results)
     return hybrid.fuse(rankings, n_results, config.RRF_K)
 
 
 def retrieve(query: str, collection_name: str, n_results: int = config.N_RESULTS,
-             extra_wheres: list[dict] | tuple = ()) -> list[dict]:
-    return _search(_get_collection(collection_name), query, n_results, extra_wheres=extra_wheres)
+             extra_wheres: list[dict] | tuple = (), alt_queries: list[str] | tuple = ()) -> list[dict]:
+    return _search(_get_collection(collection_name), query, n_results, extra_wheres=extra_wheres, alt_queries=alt_queries)
 
 
 def auflisten(collection_name: str, filters: list[dict]) -> list[dict]:
@@ -122,14 +126,16 @@ def auflisten(collection_name: str, filters: list[dict]) -> list[dict]:
     return [{"text": doc, "meta": meta, "distance": None} for _, (_, doc, meta) in sorted(first.items())][:config.AUFLISTUNG_MAX]
 
 
-def retrieve_multi(queries: list[str | tuple[str, dict | None]], collection_name: str, n_results: int) -> list[dict]:
-    """Mehrere Suchanfragen (optional je mit Metadatenfilter); Treffer im Reißverschluss gemischt, ohne Dubletten."""
+def retrieve_multi(queries: list[str | tuple[str, dict | None]], collection_name: str, n_results: int,
+                   alt_queries: list[str] | tuple = ()) -> list[dict]:
+    """Mehrere Suchanfragen (optional je mit Metadatenfilter); Treffer im Reißverschluss gemischt, ohne Dubletten.
+    alt_queries gelten nur für die erste Anfrage (Hauptsuche)."""
     collection = _get_collection(collection_name)
     lists = []
-    for q in queries:
+    for i, q in enumerate(queries):
         text, where = (q, None) if isinstance(q, str) else q
         try:
-            lists.append(_search(collection, text, n_results, where))
+            lists.append(_search(collection, text, n_results, where, alt_queries=alt_queries if i == 0 else ()))
         except Exception:                                   # z. B. Filter ohne Treffer → Teilsuche auslassen
             continue
     out, seen = [], set()
@@ -157,7 +163,7 @@ def build_prompt(query: str, hits: list[dict], hinweise: list[str] | None = None
 
 def active_tools() -> list[str]:
     """Aktive Werkzeuge in Prioritätsreihenfolge (fürs Manifest)."""
-    order = ["periode", "glossar", "vergleich", "auflistung", "rechner", "rueckfrage"]
+    order = ["periode", "glossar", "vergleich", "reprompter", "auflistung", "rechner", "rueckfrage"]
     return [t for t in order if config.FEATURES.get(t)]
 
 
@@ -362,6 +368,46 @@ def _history_text(history: list[dict] | None) -> list[dict]:
     return out
 
 
+REPROMPT = """Du ergänzt Suchanfragen für eine Dokumentensuche über Berichte der Volkswagen AG (Geschäftsberichte,
+Zwischenberichte, Pressemitteilungen, Ad-hoc-Mitteilungen 2021–2026). Die Suche vergleicht die Anfrage mit Textabschnitten dieser
+Berichte. Die Nutzerfrage bleibt in der Suche erhalten; du lieferst die Begriffe, mit denen die gesuchte Stelle im Bericht formuliert ist.
+Regeln:
+1. Übernimm jeden Namen, jede Marke, Person, Gesellschaft, Zahl und Jahreszahl aus Frage und Verlauf wörtlich (Tippfehler korrigieren).
+2. Übersetze Umgangssprache und Abkürzungen in die Fachbegriffe der Finanzberichterstattung und nenne bei Bedarf die übliche
+   Bezeichnung der Kennzahl in den Berichten (z. B. „Gewinn vor Steuern“ → „Ergebnis vor Steuern“, „Mitarbeiter“ → „Belegschaft“).
+3. Zeitraum: Nur ausdrücklich genannte Zeiträume ausschreiben (z. B. „Q1 24“ → „erstes Quartal 2024“) und relative Angaben
+   („letztes Jahr“, „im Vorjahr“) auf das heutige Datum {heute} beziehen. Steht kein Zeitraum in Frage oder Verlauf, nenne keinen.
+4. Folgefragen mit dem Verlauf zu einer vollständigen Frage machen.
+5. Keine Zahlenwerte erfinden, keine Antwort geben, keine Annahmen über Ergebnisse. Höchstens 30 Wörter, Deutsch.
+Antworte nur mit JSON: {{"suchanfrage": "..."}}"""
+
+
+def reprompt(query: str, hist: list[dict], today: date) -> str | None:
+    """RePrompter (Runde 21): Frage → Suchanfrage in Berichtssprache. None bei Fehler (dann sucht die Pipeline wie bisher)."""
+    verlauf = "\n".join(f"{m['role']}: {m['content'][:300]}" for m in hist[-4:])
+    messages = [{"role": "system", "content": REPROMPT.format(heute=today.strftime("%d.%m.%Y"))},
+                {"role": "user", "content": (f"Bisheriger Verlauf:\n{verlauf}\n\n" if verlauf else "") + f"Frage: {query}"}]
+    try:
+        if config.LLM_PROVIDER == "cerebras":
+            body = {"model": config.CEREBRAS_MODEL, "messages": messages, "stream": False,
+                    "reasoning_effort": config.REPROMPT_REASONING, "temperature": config.REPROMPT_TEMPERATURE,
+                    "response_format": {"type": "json_object"}}
+            with _cerebras_request(body) as resp:
+                data = json.loads(resp.read())
+            u = data.get("usage") or {}
+            for k in ("prompt_tokens", "completion_tokens"):
+                last_usage[k] = last_usage.get(k, 0) + (u.get(k) or 0)
+            last_usage["aufrufe"] = last_usage.get("aufrufe", 0) + 1
+            text = data["choices"][0]["message"].get("content") or ""
+        else:
+            text = _llm.chat(model=config.LLM_MODEL, messages=messages, think=True, format="json",
+                             options=_options())["message"]["content"]
+        q = str(json.loads(text).get("suchanfrage", "")).strip()
+        return q or None
+    except Exception:
+        return None
+
+
 def run(query: str, collection_name: str, n_results: int = config.N_RESULTS,
         history: list[dict] | None = None, today: date | None = None) -> Iterator[tuple[str, object]]:
     """Komplette Pipeline. Liefert Ereignisse:
@@ -398,6 +444,12 @@ def run(query: str, collection_name: str, n_results: int = config.N_RESULTS,
         vgl = tools.vergleich(context_q, per if f.get("periode") else tools.periode(context_q, today))
         yield "tool", {"tool": "vergleich", "eingabe": context_q, "ergebnis": vgl}
 
+    # Runde 21: RePrompter – Begriffe in Berichtssprache ergänzen die Nutzerfrage in der Suche
+    rp = None
+    if f.get("reprompter"):
+        rp = reprompt(query, hist, today)
+        yield "tool", {"tool": "reprompter", "eingabe": query, "ergebnis": rp}
+
     # 5. Retrieval
     # Runde 6: Zeitraum-Zusatz in der Suche verdrängte Chunks mit Pflichtzahlen → periode wirkt nur über die Prompt-Hinweise
     per_zusatz = (per or {}).get("suchzusatz") if config.PERIODE_SUCHZUSATZ else None
@@ -410,8 +462,16 @@ def run(query: str, collection_name: str, n_results: int = config.N_RESULTS,
     wheres = tools.berichtsfilter(per, context_q) if per and not vgl and config.PERIODE_FILTER else []
     if wheres:
         yield "tool", {"tool": "periode", "eingabe": "Berichtsfilter", "ergebnis": wheres}
-    hits = (retrieve(queries[0], collection_name, n_results, extra_wheres=wheres) if len(queries) == 1
-            else retrieve_multi(queries, collection_name, n_results))
+    alt = ()
+    if rp:
+        # Die Nutzerfrage bleibt immer Teil der Suche (nichts geht verloren), die Umformulierung ergänzt Fachbegriffe/Zeitraum
+        combined = f"{context_q} {rp}"
+        if config.REPROMPT_RERANK:
+            alt, queries = (queries[0],), [combined, *queries[1:]]
+        else:
+            alt = (combined,)
+    hits = (retrieve(queries[0], collection_name, n_results, extra_wheres=wheres, alt_queries=alt) if len(queries) == 1
+            else retrieve_multi(queries, collection_name, n_results, alt_queries=alt))
     # glossar: Suche mit Fachbegriffen ERGÄNZT die Treffer (bis GLOSSAR_EXTRA zusätzliche Chunks), statt Plätze der
     # Originalsuche zu belegen – Lehre aus Runde 6 (Verdrängung von Pflichtzahlen-Chunks)
     if glo and glo.get("suchzusatz") and config.GLOSSAR_EXTRA > 0:
