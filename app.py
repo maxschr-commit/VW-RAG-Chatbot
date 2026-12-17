@@ -95,7 +95,7 @@ def build_ui() -> gr.Blocks:
     with gr.Blocks(title="VW RAG-Chatbot") as demo:
         gr.Markdown("## Volkswagen AG – RAG-Chatbot\n"
                     f"Antworten ausschließlich auf Basis von Geschäftsberichten, Zwischenberichten, "
-                    f"Ad-hoc-Mitteilungen und Pressemitteilungen 2021–2026 · LLM: `{config.LLM_MODEL}`")
+                    f"Ad-hoc-Mitteilungen und Pressemitteilungen 2021–2026 · LLM: `{config.llm_name()}`")
         with gr.Tab("Chat"):
             with gr.Row():
                 with gr.Column(scale=3):

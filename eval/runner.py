@@ -94,8 +94,9 @@ def _manifest(cfg: RunConfig, g: dict, collection: str, n: int) -> dict:
                     "bezugsdatum": g["meta"].get("erstellt"), "fragen": n},
         "pipeline": {"chunking": cfg.strategy, "embedding": cfg.embedding, "collection": collection, "k": cfg.k,
                      "chunk_size": config.CHUNK_SIZE, "chunk_overlap": config.CHUNK_OVERLAP,
-                     "llm": config.LLM_MODEL, "num_ctx": config.NUM_CTX, "temperature": config.TEMPERATURE,
-                     "top_p": config.TOP_P, "top_k": config.TOP_K,
+                     "llm": config.llm_name(), "llm_provider": config.LLM_PROVIDER,
+                     "num_ctx": config.NUM_CTX if config.LLM_PROVIDER == "ollama" else None,
+                     **config.llm_sampling(),
                      "system_prompt_hash": rag.prompt_hash(),
                      "chatverlauf_genutzt": bool(config.FEATURES.get("chatverlauf")),
                      "datum_im_prompt": bool(config.FEATURES.get("datum")),
@@ -125,7 +126,8 @@ def _dataset_date(g: dict) -> date | None:
 def _warmup(embedding: str) -> None:
     """Lädt die Modelle vorab, damit die erste Frage keine Ladezeit in der Antwortzeit hat."""
     client = ollama.Client(host=config.OLLAMA_HOST)
-    client.generate(model=config.LLM_MODEL, prompt="", options={"num_ctx": config.NUM_CTX})
+    if config.LLM_PROVIDER == "ollama":
+        client.generate(model=config.LLM_MODEL, prompt="", options={"num_ctx": config.NUM_CTX})
     if (m := models.retrieval_model(embedding)):
         client.embed(model=m, input=["warmup"])
 
@@ -163,6 +165,7 @@ def _answer_one(item: dict, collection: str, k: int, stop: threading.Event, toda
         "timing": {"retrieval_s": round(t_ret, 2), "thinking_s": round(t_first - t1, 2),
                    "answer_s": round(t_end - t_first, 2), "total_s": round(t_end - t0, 2)},
         "thinking_chars": thinking_chars, "tool_calls": tool_calls,
+        **({"usage": dict(rag.last_usage)} if rag.last_usage else {}),
     }
 
 
@@ -268,7 +271,7 @@ def run_benchmark(cfg: RunConfig, stop: threading.Event | None = None):
 
     try:
         # Phase 1: nur LLM + Retrieval-Embedding auf der GPU
-        needed = {config.LLM_MODEL} | ({m} if (m := models.retrieval_model(cfg.embedding)) else set())
+        needed = ({config.LLM_MODEL} if config.LLM_PROVIDER == "ollama" else set()) | ({m} if (m := models.retrieval_model(cfg.embedding)) else set())
         removed = models.ensure_only(needed)
         yield f"Phase 1 · Generierung – entladen: {', '.join(removed) or '–'} · Modelle werden geladen …"
         _warmup(cfg.embedding)

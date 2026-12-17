@@ -1,4 +1,4 @@
-"""RAG-Kern: Retrieval aus ChromaDB + Antwortgenerierung mit qwen3:4b über Ollama.
+"""RAG-Kern: Retrieval aus ChromaDB + Antwortgenerierung mit qwen3:4b über Ollama oder einem API-Modell (Cerebras).
 
 Ab Runde 5 der Optimierung kommen Werkzeuge (tools.py) und Prompt-Erweiterungen hinzu. Jede Erweiterung
 hat einen Schalter in config.FEATURES; sind alle aus, verhält sich run() exakt wie die Baseline
@@ -14,6 +14,11 @@ Ablauf von run() und Priorität der Werkzeuge:
 """
 import hashlib
 import json
+import os
+import re
+import time
+import urllib.error
+import urllib.request
 from collections.abc import Iterator
 from datetime import date
 
@@ -43,6 +48,9 @@ MAX_TOOL_ROUNDS = 4
 
 _client = chromadb.PersistentClient(path=str(config.CHROMA_PATH))
 _llm = ollama.Client(host=config.OLLAMA_HOST)
+
+# Token-Verbrauch der API-Aufrufe der letzten Frage (nur LLM_PROVIDER = "cerebras"); run() setzt zurück
+last_usage: dict = {}
 
 
 def available_collections() -> list[str]:
@@ -191,30 +199,141 @@ def generate_stream(query: str, hits: list[dict]) -> Iterator[tuple[str, str]]:
             yield kind, val
 
 
+def _ollama_stream(messages: list[dict], llm_tools: list[dict]) -> Iterator[tuple[str, object]]:
+    """Ein Chat-Aufruf über Ollama: ("thinking"|"answer", text) und am Ende ("calls", [{id, name, args}])."""
+    kwargs = {"tools": llm_tools} if llm_tools else {}
+    calls = []
+    for part in _llm.chat(model=config.LLM_MODEL, messages=messages, think=True, stream=True,
+                          options=_options(), **kwargs):
+        msg = part["message"]
+        if msg.get("thinking"):
+            yield "thinking", msg["thinking"]
+        if msg.get("content"):
+            yield "answer", msg["content"]
+        for c in msg.get("tool_calls") or []:
+            calls.append({"id": None, "name": c["function"]["name"], "args": dict(c["function"]["arguments"] or {})})
+    yield "calls", calls
+
+
+def _cerebras_request(body: dict):
+    """POST an die Cerebras-API mit Wiederholung bei Ratenlimit/Serverfehlern."""
+    key = os.environ.get("CEREBRAS_API_KEY")
+    if not key:
+        try:
+            from dotenv import load_dotenv
+            load_dotenv(config.BASE_DIR / ".env")
+            key = os.environ.get("CEREBRAS_API_KEY")
+        except ImportError:
+            pass
+    if not key:
+        raise RuntimeError("CEREBRAS_API_KEY fehlt (in .env eintragen)")
+    req = urllib.request.Request(f"{config.CEREBRAS_BASE_URL}/chat/completions", data=json.dumps(body).encode(),
+                                 headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
+                                          "User-Agent": "vw-rag"})
+    for attempt in range(6):
+        try:
+            return urllib.request.urlopen(req, timeout=300)
+        except urllib.error.HTTPError as e:
+            if e.code not in (429, 500, 502, 503) or attempt == 5:
+                raise RuntimeError(f"Cerebras-API {e.code}: {e.read()[:300]!r}") from e
+            time.sleep(min(60, 5 * 2 ** attempt))
+
+
+_CITE = re.compile(r"【(\d+)(?:†[^】]*)?】")
+
+
+def _norm_citations(text: str) -> str:
+    """gpt-oss zitiert im eigenen Format 【2†L1-L4】 – auf das geforderte [2] vereinheitlichen."""
+    return _CITE.sub(r"[\1]", text)
+
+
+def _cerebras_stream(messages: list[dict], llm_tools: list[dict]) -> Iterator[tuple[str, object]]:
+    """Ein Chat-Aufruf über die Cerebras-API (OpenAI-Format, Server-Sent Events), gleiche Ausgabe wie _ollama_stream."""
+    body = {"model": config.CEREBRAS_MODEL, "messages": messages, "stream": True,
+            "temperature": config.CEREBRAS_TEMPERATURE, "top_p": config.CEREBRAS_TOP_P,
+            "reasoning_effort": config.CEREBRAS_REASONING}
+    if llm_tools:
+        body["tools"] = llm_tools
+    calls: dict[int, dict] = {}
+    pending = ""                                       # angefangenes 【…】 zurückhalten, bis es geschlossen ist
+    with _cerebras_request(body) as resp:
+        for raw in resp:
+            line = raw.decode("utf-8").strip()
+            if not line.startswith("data:") or line == "data: [DONE]":
+                continue
+            chunk = json.loads(line[5:])
+            if chunk.get("usage"):
+                for k in ("prompt_tokens", "completion_tokens"):
+                    last_usage[k] = last_usage.get(k, 0) + (chunk["usage"].get(k) or 0)
+                last_usage["aufrufe"] = last_usage.get("aufrufe", 0) + 1
+            for ch in chunk.get("choices") or []:
+                d = ch.get("delta") or {}
+                if d.get("reasoning"):
+                    yield "thinking", d["reasoning"]
+                if d.get("content"):
+                    pending += d["content"]
+                    cut = pending.rfind("【")
+                    if cut == -1 or "】" in pending[cut:] or len(pending) - cut > 40:
+                        yield "answer", _norm_citations(pending)
+                        pending = ""
+                    elif cut > 0:
+                        yield "answer", _norm_citations(pending[:cut])
+                        pending = pending[cut:]
+                for tc in d.get("tool_calls") or []:
+                    c = calls.setdefault(tc.get("index", 0), {"id": None, "name": "", "arguments": ""})
+                    c["id"] = tc.get("id") or c["id"]
+                    c["name"] += (tc.get("function") or {}).get("name") or ""
+                    c["arguments"] += (tc.get("function") or {}).get("arguments") or ""
+    if pending:
+        yield "answer", _norm_citations(pending)
+    out = []
+    for c in calls.values():
+        try:
+            args = json.loads(c["arguments"] or "{}")
+        except json.JSONDecodeError:
+            args = {}
+        out.append({"id": c["id"], "name": c["name"], "args": args if isinstance(args, dict) else {}})
+    yield "calls", out
+
+
+def _llm_stream(messages: list[dict], llm_tools: list[dict]) -> Iterator[tuple[str, object]]:
+    if config.LLM_PROVIDER == "cerebras":
+        return _cerebras_stream(messages, llm_tools)
+    return _ollama_stream(messages, llm_tools)
+
+
+def _assistant_msg(content: str, calls: list[dict]) -> dict:
+    if config.LLM_PROVIDER == "cerebras":
+        return {"role": "assistant", "content": content,
+                "tool_calls": [{"id": c["id"], "type": "function",
+                                "function": {"name": c["name"], "arguments": json.dumps(c["args"], ensure_ascii=False)}}
+                               for c in calls]}
+    return {"role": "assistant", "content": content,
+            "tool_calls": [{"function": {"name": c["name"], "arguments": c["args"]}} for c in calls]}
+
+
+def _tool_msg(call: dict, result: str) -> dict:
+    if config.LLM_PROVIDER == "cerebras":
+        return {"role": "tool", "tool_call_id": call["id"], "content": result}
+    return {"role": "tool", "tool_name": call["name"], "content": result}
+
+
 def _chat_loop(messages: list[dict], llm_tools: list[dict]) -> Iterator[tuple[str, object]]:
     """Chat mit optionalem Function Calling. Liefert ("thinking"|"answer", text) und ("tool", call-dict)."""
     for _ in range(MAX_TOOL_ROUNDS + 1):
-        kwargs = {"tools": llm_tools} if llm_tools else {}
-        stream = _llm.chat(model=config.LLM_MODEL, messages=messages, think=True, stream=True,
-                           options=_options(), **kwargs)
         content, calls = "", []
-        for part in stream:
-            msg = part["message"]
-            if msg.get("thinking"):
-                yield "thinking", msg["thinking"]
-            if msg.get("content"):
-                content += msg["content"]
-                yield "answer", msg["content"]
-            if msg.get("tool_calls"):
-                calls.extend(msg["tool_calls"])
+        for kind, val in _llm_stream(messages, llm_tools):
+            if kind == "calls":
+                calls = val
+                continue
+            if kind == "answer":
+                content += val
+            yield kind, val
         if not calls:
             return
-        messages.append({"role": "assistant", "content": content,
-                         "tool_calls": [{"function": {"name": c["function"]["name"],
-                                                      "arguments": dict(c["function"]["arguments"] or {})}}
-                                        for c in calls]})
+        messages.append(_assistant_msg(content, calls))
         for c in calls:
-            name, args = c["function"]["name"], dict(c["function"]["arguments"] or {})
+            name, args = c["name"], c["args"]
             if name == "rueckfrage":
                 frage = str(args.get("frage", "")).strip() or "Können Sie die Frage präzisieren?"
                 yield "tool", {"tool": "rueckfrage", "eingabe": args, "ergebnis": frage}
@@ -225,15 +344,11 @@ def _chat_loop(messages: list[dict], llm_tools: list[dict]) -> Iterator[tuple[st
             else:
                 result = f"Fehler: unbekanntes Tool {name}"
             yield "tool", {"tool": name, "eingabe": args, "ergebnis": result}
-            messages.append({"role": "tool", "tool_name": name, "content": result})
+            messages.append(_tool_msg(c, result))
     # Tool-Budget erschöpft: letzte Runde ohne Tools erzwingen
-    stream = _llm.chat(model=config.LLM_MODEL, messages=messages, think=True, stream=True, options=_options())
-    for part in stream:
-        msg = part["message"]
-        if msg.get("thinking"):
-            yield "thinking", msg["thinking"]
-        if msg.get("content"):
-            yield "answer", msg["content"]
+    for kind, val in _llm_stream(messages, []):
+        if kind != "calls":
+            yield kind, val
 
 
 def _history_text(history: list[dict] | None) -> list[dict]:
@@ -253,6 +368,7 @@ def run(query: str, collection_name: str, n_results: int = config.N_RESULTS,
        ("tool", call-dict) · ("hits", list[dict]) · ("thinking", text) · ("answer", text)
     """
     f = config.FEATURES
+    last_usage.clear()
     today = today or date.today()
     hist = _history_text(history) if f.get("chatverlauf") else []
     hinweise: list[str] = []

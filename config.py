@@ -38,11 +38,18 @@ CHUNK_HEADERS = True
 CHUNK_CONTEXT = False
 CONTEXT_MIN_DIGITS = 0.15                 # nur Chunks ab 15 % Ziffernanteil (Tabellen, Kennzahlenübersichten)
 CEREBRAS_BASE_URL = "https://api.cerebras.ai/v1"
-CONTEXT_API_MODEL = None                  # Modell-ID erst mit Key über /v1/models festlegen
+CONTEXT_API_MODEL = "gpt-oss-120b"        # über /v1/models geprüft
 CONTEXT_API_RPM = 30                      # Anfragen pro Minute (Gratis-Kontingent)
 
 # Retrieval
 N_RESULTS = 10
+
+# LLM: "ollama" (lokal, qwen3:4b) oder "cerebras" (API, OpenAI-kompatibel, Key CEREBRAS_API_KEY in .env) – Runde 20
+LLM_PROVIDER = "cerebras"
+CEREBRAS_MODEL = "gpt-oss-120b"
+CEREBRAS_REASONING = "medium"             # reasoning_effort von gpt-oss: low | medium | high
+CEREBRAS_TEMPERATURE = 1.0                # von OpenAI empfohlene Sampling-Werte für gpt-oss
+CEREBRAS_TOP_P = 1.0
 
 # LLM über lokales Ollama
 OLLAMA_HOST = "http://localhost:11434"
@@ -93,3 +100,16 @@ RERANK = True
 RERANK_MODEL = "BAAI/bge-reranker-v2-m3"
 RERANK_BATCH = 16
 RERANK_MAX_TOKENS = 512
+
+
+def llm_name() -> str:
+    """Name des aktiven Antwortmodells (für Manifest und Oberfläche)."""
+    return f"cerebras/{CEREBRAS_MODEL}" if LLM_PROVIDER == "cerebras" else LLM_MODEL
+
+
+def llm_sampling() -> dict:
+    """Sampling-Werte des aktiven Antwortmodells (für das Manifest)."""
+    if LLM_PROVIDER == "cerebras":
+        return {"temperature": CEREBRAS_TEMPERATURE, "top_p": CEREBRAS_TOP_P, "top_k": None,
+                "reasoning_effort": CEREBRAS_REASONING}
+    return {"temperature": TEMPERATURE, "top_p": TOP_P, "top_k": TOP_K}

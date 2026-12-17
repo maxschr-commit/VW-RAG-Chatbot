@@ -83,6 +83,7 @@ Maschinenlesbar: `runs/kennzahlen_alle_laeufe.csv` (wird nach jedem Lauf automat
 | 17 | + Chunk-Überschriften | 0,46 | 0,52 | 0,67 | 2,53 | 2,47 | 73 % | 100 s | behalten (Fakten-Recall +0,06, kein Rückschritt) |
 | 18 | + Auflistungs-Tool | 0,45 | 0,55 | 0,71 | 2,59 | 2,57 | 73 % | 104 s | behalten (K06 2,25 → 3,25, Goldseiten 30 → 37) |
 | 19 | + Contextual Retrieval (Kontextsatz je Zahlen-Chunk) | 0,44 | 0,53 | 0,73 | 2,68 | 2,57 | 70 % | 116 s | verworfen (Fakten-Recall −0,06, über 2 SE; Goldseiten 37 → 37) |
+| 20 | Modellwechsel `gpt-oss-120b` (Cerebras, Basis Runde 18) | 0,46 | 0,55 | 0,74 | 2,66 | 2,57 | 73 % | 14 s | behalten (Vollständigkeit +0,33, Antwortzeit 104 → 14 s, sonst im Rauschen) |
 
 ## Runden im Detail
 
@@ -593,3 +594,30 @@ Das adressiert erst der Modellwechsel.
   bekommen, entsteht ein Ungleichgewicht zugunsten der Tabellen, auch wo der Fließtext die Antwort trägt.
 - **Entscheidung:** verworfen, `CHUNK_CONTEXT = False`. Der Fakten-Recall fällt über der Schwelle, die Goldseiten steigen nicht, die
   Antwortwerte liegen im Rauschen. Code (`contextual.py`, `ingest.py --context`) und die Kontexte (`data/kontexte.jsonl`) bleiben im Repo.
+
+### Runde 20: Modellwechsel auf `gpt-oss-120b` (Cerebras-API)
+- **Adressierte Schwachstelle:** Antwortqualität bei gefundenem Kontext. In Runde 18 lagen bei vielen Fragen die Belege im Kontext, das
+  4B-Modell hat sie aber falsch gelesen, unvollständig wiedergegeben oder falsch verrechnet (z. B. Einheiten, Multi-Hop, Prognoseverlauf).
+- **Hypothese:** Ein deutlich größeres Modell (120 Mrd. Parameter, Mixture of Experts) liest Tabellen und verknüpft mehrere Quellen
+  zuverlässiger. Erwartet: Korrektheit und Vollständigkeit steigen deutlich, vor allem bei Multi-Hop, Berechnung und Prognoseverlauf. Das
+  Retrieval bleibt identisch (gleiche Treffer, gleiche Retrieval-Kennzahlen). Die Antwortzeit sinkt, weil Cerebras sehr schnell generiert.
+- **Änderung:** gegenüber Runde 18 nur `config.LLM_PROVIDER = "cerebras"` (Modell `gpt-oss-120b`, OpenAI-kompatible API). Systemprompt,
+  Tools, Retrieval und Judge bleiben gleich. Modellbedingt anders: Sampling nach Empfehlung für gpt-oss (Temperatur 1,0, top_p 1,0 statt
+  der Qwen3-Werte), Denktiefe `reasoning_effort = medium`. gpt-oss zitiert im eigenen Format `【2†L1-L4】`; die Pipeline vereinheitlicht das
+  beim Streaming auf `[2]`, damit Quellenangaben und Belegtreue vergleichbar bleiben. Größe und Modellfamilie ändern sich gleichzeitig,
+  eine Verbesserung ist also dem Modell insgesamt zuzuschreiben.
+- **Kosten:** 0,35 $ je Mio. Eingabe- und 0,75 $ je Mio. Ausgabe-Token. Vortest: rund 3.300–3.900 Eingabe- und 200–2.700 Ausgabe-Token je
+  Frage, für 30 Fragen also grob 0,05–0,10 $. Der Verbrauch wird je Antwort in `answers.jsonl` (`usage`) mitgeschrieben.- **Lauf:** `runs/2026-12-17_190456_fixed_bge-m3_k10`
+- **Ergebnis (Runde 18 → 20):** Judge gesamt 2,59 → 2,66 (Δ +0,07, SE 0,16, im Rauschen) · Korrektheit 2,57 → 2,57 ·
+  **Vollständigkeit 2,07 → 2,40** (+0,33 über der Schwelle, 1,5 SE, also Tendenz) · Belegtreue 2,83 → 2,70 (im Rauschen) · Verhalten
+  73 % → 73 % · Semantic Similarity 0,71 → 0,74 · **Ø Antwortzeit 104 → 14 s**. Retrieval unverändert (Treffer bei 29 von 30 Fragen
+  identisch, Fakten-Recall 0,68, Goldseiten 37). Verbrauch: 110.558 Eingabe- und 29.247 Ausgabe-Token, also **rund 0,06 $ für den Lauf**.
+- **Einordnung:** Die Hypothese bestätigt sich nur teilweise. Das große Modell antwortet ausführlicher und strukturierter, die Gesamtnote
+  bleibt aber im Rauschen, weil die Schwankung je Frage groß ist. Deutlich besser: M09 1,50 → 3,75, M06 2,25 → 3,75, K03 1,50 → 2,50,
+  E10 2,00 → 3,00, M04 2,50 → 3,25. Deutlich schlechter: M08 (Folgefrage „Und im Jahr davor?“) 4,00 → 1,50, weil das Modell den Wert in
+  Quelle [4] übersieht und „kein Hinweis“ antwortet; E13 („Wie war die Marge?“) 3,50 → 2,00, weil es statt einer Rückfrage eine lange
+  Tabelle aller Margen liefert. Die Korrektheit stagniert, weil sie vor allem am Retrieval hängt: Wo die Goldseite fehlt, hilft auch das
+  größere Modell nicht.
+- **Entscheidung:** behalten. Kein Wert verschlechtert sich über seiner Schwelle, die Vollständigkeit steigt über der Schwelle, und die
+  Antwortzeit sinkt um den Faktor 7 bei Kosten von wenigen Cent je Lauf. Die lokale Variante bleibt über `LLM_PROVIDER = "ollama"` erhalten.
+
