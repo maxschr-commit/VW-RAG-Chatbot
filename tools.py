@@ -217,6 +217,25 @@ def _f(year: int | None = None, doc_type: str | None = None) -> dict | None:
     return None if not conds else conds[0] if len(conds) == 1 else {"$and": conds}
 
 
+# ---------------------------------------------------------------- auflistung (Runde 18)
+_AUFLISTUNG = r"\b(alle|sämtliche|jede[nrs]?)\b|auflist|aufzähl|\bliste\b|welche .{0,40}gab es|wie viele .{0,20}(mitteilungen|berichte|ad-?hocs)"
+
+
+def auflistung(query: str, per: dict | None) -> dict | None:
+    """Erkennt Aufzählungsfragen über Dokumente („alle Ad-hocs aus 2022“): Dokumenttyp + Aufzählungswort.
+
+    Rückgabe: {"doc_type", "jahre", "filter"} oder None. Die Dokumente selbst holt rag.auflisten über die Metadaten –
+    Ähnlichkeitssuche liefert solche Listen grundsätzlich lückenhaft.
+    """
+    q = query.lower()
+    types = [d for d, pat in DOKTYPEN.items() if re.search(pat, q)]
+    if len(types) != 1 or not re.search(_AUFLISTUNG, q):
+        return None
+    years = sorted({p["jahr"] for p in (per or {}).get("zeitraeume", [])})
+    filt = [_f(y, types[0]) for y in years] or [_f(None, types[0])]
+    return {"doc_type": types[0], "jahre": years, "filter": filt}
+
+
 def vergleich(query: str, per: dict | None) -> dict | None:
     """Plant Teilsuchen mit Metadatenfiltern, damit jede Seite eines Vergleichs im passenden Bericht gesucht wird.
 

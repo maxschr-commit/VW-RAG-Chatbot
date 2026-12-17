@@ -65,12 +65,15 @@ FEATURES = {
     "glossar": False,      # Tool: Fachbegriffe/Synonyme → Suchanfrage + Definitionen (Runde 8–10 an, ab Runde 11 pausiert)
     "vergleich": True,     # Tool: Teilsuchen je Zeitraum / Prognoseverlauf (Runde 5)
     "rechner": False,      # LLM-Tool: exakte Arithmetik (Function Calling) (Runde 9: vorläufig zurückgenommen, Retest nach Runde 12)
+    "auflistung": True,    # Tool: Aufzählungsfragen über Dokumente per Metadaten (Runde 18)
     "rueckfrage": True,    # LLM-Tool: Rückfrage bei nicht auflösbarer Mehrdeutigkeit (Runde 10)
 }
 # periode: Zeitraum auch an die Suchanfrage anhängen? Runde 6 (ja) senkte den Fakten-Recall → ab Runde 7 nur Prompt-Hinweise
 PERIODE_SUCHZUSATZ = False
 # periode: Kandidaten zusätzlich gefiltert im passenden Bericht suchen; der Reranker wählt aus allen (Runde 16)
 PERIODE_FILTER = True
+# auflistung: höchstens so viele Dokumente (je eines mit seinem ersten Chunk) zusätzlich in den Kontext
+AUFLISTUNG_MAX = 15
 # glossar: so viele zusätzliche Chunks aus der Fachbegriff-Suche werden an die k Treffer angehängt
 GLOSSAR_EXTRA = 3
 # Hybrid-Suche (Runde 11): Vektorsuche + BM25, je HYBRID_POOL Kandidaten, gemischt per Reciprocal Rank Fusion

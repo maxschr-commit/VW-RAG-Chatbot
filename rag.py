@@ -100,6 +100,19 @@ def retrieve(query: str, collection_name: str, n_results: int = config.N_RESULTS
     return _search(_get_collection(collection_name), query, n_results, extra_wheres=extra_wheres)
 
 
+def auflisten(collection_name: str, filters: list[dict]) -> list[dict]:
+    """Alle Dokumente zu den Metadatenfiltern, je Dokument der erste Chunk (Seite 1: Titel, Datum, Kernaussage), nach Datei sortiert."""
+    col = _get_collection(collection_name)
+    first: dict[str, tuple] = {}
+    for w in filters:
+        d = col.get(where=w, include=["documents", "metadatas"])
+        for doc, meta in zip(d["documents"], d["metadatas"]):
+            key = (meta["page"], meta["chunk_id"])
+            if meta["source"] not in first or key < first[meta["source"]][0]:
+                first[meta["source"]] = (key, doc, meta)
+    return [{"text": doc, "meta": meta, "distance": None} for _, (_, doc, meta) in sorted(first.items())][:config.AUFLISTUNG_MAX]
+
+
 def retrieve_multi(queries: list[str | tuple[str, dict | None]], collection_name: str, n_results: int) -> list[dict]:
     """Mehrere Suchanfragen (optional je mit Metadatenfilter); Treffer im Reißverschluss gemischt, ohne Dubletten."""
     collection = _get_collection(collection_name)
@@ -135,7 +148,7 @@ def build_prompt(query: str, hits: list[dict], hinweise: list[str] | None = None
 
 def active_tools() -> list[str]:
     """Aktive Werkzeuge in Prioritätsreihenfolge (fürs Manifest)."""
-    order = ["periode", "glossar", "vergleich", "rechner", "rueckfrage"]
+    order = ["periode", "glossar", "vergleich", "auflistung", "rechner", "rueckfrage"]
     return [t for t in order if config.FEATURES.get(t)]
 
 
@@ -295,6 +308,17 @@ def run(query: str, collection_name: str, n_results: int = config.N_RESULTS,
             if len(extra) >= config.GLOSSAR_EXTRA:
                 break
         hits = hits + extra
+    # Runde 18: Aufzählungsfragen – alle passenden Dokumente per Metadaten, vor den Suchtreffern
+    if f.get("auflistung"):
+        auf = tools.auflistung(context_q, per if f.get("periode") else tools.periode(context_q, today))
+        yield "tool", {"tool": "auflistung", "eingabe": context_q, "ergebnis": auf}
+        if auf:
+            docs = auflisten(collection_name, auf["filter"])
+            seen = {(h["meta"]["source"], h["meta"]["page"], h["text"][:80]) for h in docs}
+            hits = docs + [h for h in hits if (h["meta"]["source"], h["meta"]["page"], h["text"][:80]) not in seen]
+            hinweise.append(f"Auflistung: {len(docs)} Dokumente vom Typ {auf['doc_type']}"
+                            + (f" ({', '.join(map(str, auf['jahre']))})" if auf["jahre"] else "")
+                            + f" laut Dokumentenverzeichnis, je eines als Quelle [1]–[{len(docs)}]. Nenne jedes davon.")
     yield "hits", hits
 
     # 6. Generierung

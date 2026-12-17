@@ -47,6 +47,7 @@ Auswertung jeweils gesamt, je Schwierigkeit, je Prüfdimension, je Quellentyp un
 | 15 | + Chatverlauf | 0,46 | 0,50 | 0,63 | 2,48 | 2,47 | 57 % | 95 s | behalten (M08 1,25 → 4,00, Rest unberührt) |
 | 16 | + `periode` als Metadatenfilter | 0,48 | 0,51 | 0,62 | 2,47 | 2,53 | 63 % | 104 s | behalten (Goldseiten 29 → 32, kein Rückschritt) |
 | 17 | + Chunk-Überschriften | 0,46 | 0,52 | 0,68 | 2,53 | 2,47 | 73 % | 100 s | behalten (Fakten-Recall +0,06, bester Judge-Wert der Serie, kein Rückschritt) |
+| 18 | + Auflistungs-Tool | 0,45 | 0,55 | 0,68 | 2,59 | 2,57 | 73 % | 104 s | behalten (K06 2,25 → 3,25, Goldseiten 30 → 37) |
 | 14 | Anzahl Chunks k | nur k | mehr Kontext |
 | 15 | Chatverlauf | Folgefragen mit Kontext | Folgefrage beantwortbar |
 | 16 | `periode` als Metadatenfilter | gefilterte Teilsuche im passenden Bericht | richtiger Bericht bei Zeitbezug |
@@ -545,3 +546,19 @@ Das adressiert erst der Modellwechsel.
   andere Seiten des richtigen Geschäftsberichts, weil alle Chunks eines Berichts dieselbe Kopfzeile tragen.
 - **Entscheidung:** behalten. Fakten-Recall steigt über der Schwelle, die Antwortwerte liegen alle gleich oder besser, nichts verschlechtert
   sich über der Schwelle. Für das Tabellenproblem bleibt Contextual Retrieval (LLM-Kontext je Tabellenseite) die vorgemerkte Option.
+
+### Runde 18: Auflistungs-Tool
+- **Adressierte Schwachstelle:** Aufzählungsfragen über Dokumente („alle Ad-hocs aus 2022“). Ähnlichkeitssuche liefert die ähnlichsten
+  Chunks, nicht die vollständige Menge der Dokumente; in Runde 17 lag nur 1 von 8 Goldseiten bei K06 im Kontext.
+- **Hypothese:** Fragt der Nutzer nach allen Dokumenten eines Typs (und Jahres), holt ein Tool sie vollständig über die Metadaten, wie ein
+  Dokumentenverzeichnis. Erwartet: K06 mit allen 8 Ad-hocs vollständig, sonst keine Veränderung (das Tool greift nur bei Aufzählungswort
+  plus genau einem genannten Dokumenttyp).
+- **Änderung:** gegenüber Runde 17 nur `FEATURES["auflistung"] = True` (`tools.auflistung`, `rag.auflisten`). Je Dokument kommt der erste
+  Chunk (Seite 1: Titel, Datum, Kernaussage) vor die Suchtreffer, höchstens 15 Dokumente, dazu ein Hinweis an das Modell mit der Anzahl.
+- **Vortest:** Im Dataset greift das Tool nur bei K06, dort 8 Dokumente und 8 von 8 Goldseiten (vorher 1).- **Lauf:** `runs/2026-12-17_110629_fixed_bge-m3_k10`
+- **Ergebnis (Runde 17 → 18):** Judge gesamt 2,53 → **2,59** (bester Wert der Serie) · Korrektheit 2,47 → 2,57 · Vollständigkeit 2,07 → 2,07 ·
+  Belegtreue 2,77 → 2,83 · Verhalten 73 % → 73 % · Context Recall 0,52 → 0,55 · Context Precision 0,46 → 0,45 · Semantic Similarity
+  0,67 → 0,71 · Ø 100 → 104 s. **Goldseiten im Kontext 30 → 37.** Kein Wert verschlechtert sich über seiner Schwelle.
+- **Zielfrage:** K06 nennt alle 8 Ad-hocs 2022 mit Datum und Quelle (Goldseiten 1 → 8, Fakten-Recall 1,0), Judge 2,25 → 3,25. Abzug gibt
+  es noch für Details, die nicht auf Seite 1 stehen (Nachfolger von Diess, Preisspanne), und für Sätze, die Titel kopieren.
+- **Entscheidung:** behalten. Gezielter Gewinn bei der Aufzählungsfrage, ohne Wirkung auf die übrigen 29 Fragen.
