@@ -12,3 +12,6 @@ References/*
 
 # Vektordatenbank (800 MB, mit ingest.py neu erzeugbar)
 chroma_db/
+
+# Contextual Retrieval: Aufgabendatei mit Seitentexten (mit contextual.py export neu erzeugbar); data/kontexte.jsonl wird versioniert
+data/kontext_aufgaben.jsonl

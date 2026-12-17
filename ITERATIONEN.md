@@ -43,19 +43,15 @@ Auswertung jeweils gesamt, je Schwierigkeit, je Prüfdimension, je Quellentyp un
 | 11 | Hybrid-Suche (BM25 + Vektor) | Retrieval | exakte Begriffe und Zahlen finden |
 | 12 | Reranker (Top 50 → 10) | Retrieval | Goldseiten knapp außerhalb der Top 10 |
 | 13 | Reranker ohne Hybrid-Suche | BM25 aus | Braucht der Reranker die BM25-Kandidaten? |
-| 14 | k = 15 (Basis Runde 12) | 0,43 | 0,52 | 0,68 | 2,43 | 2,47 | 63 % | 117 s | verworfen (Antworten gleich, 29 s langsamer) → k bleibt 10 |
-| 15 | + Chatverlauf | 0,46 | 0,50 | 0,63 | 2,48 | 2,47 | 57 % | 95 s | behalten (M08 1,25 → 4,00, Rest unberührt) |
-| 16 | + `periode` als Metadatenfilter | 0,48 | 0,51 | 0,62 | 2,47 | 2,53 | 63 % | 104 s | behalten (Goldseiten 29 → 32, kein Rückschritt) |
-| 17 | + Chunk-Überschriften | 0,46 | 0,52 | 0,68 | 2,53 | 2,47 | 73 % | 100 s | behalten (Fakten-Recall +0,06, bester Judge-Wert der Serie, kein Rückschritt) |
-| 18 | + Auflistungs-Tool | 0,45 | 0,55 | 0,68 | 2,59 | 2,57 | 73 % | 104 s | behalten (K06 2,25 → 3,25, Goldseiten 30 → 37) |
 | 14 | Anzahl Chunks k | nur k | mehr Kontext |
 | 15 | Chatverlauf | Folgefragen mit Kontext | Folgefrage beantwortbar |
 | 16 | `periode` als Metadatenfilter | gefilterte Teilsuche im passenden Bericht | richtiger Bericht bei Zeitbezug |
 | 17 | Chunk-Überschriften | Bericht, Jahr, Abschnitt vor jedem Chunk (neu indexieren) | Kennzahlentabellen auffindbar |
 | 18 | Auflistungs-Tool | alle Dokumente eines Typs/Jahres | Aufzählungsfragen |
-| (opt.) | Contextual Retrieval | LLM-Kontextsatz je Chunk, gezielt für Tabellenseiten, nur mit Budget | falls Kopfzeilen nicht reichen |
-| 19 | anderes LLM | nur Modell | Antwortqualität |
-| 20 | Wiederholung der Endkonfiguration | nichts | Absicherung gegen Rauschen |
+| 19 | Contextual Retrieval | LLM-Kontextsatz je zahlenlastigem Chunk (≥ 15 % Ziffern, neu indexieren) | Kennzahlentabellen auffindbar |
+| 20 | Modellwechsel: `gpt-oss-120b` über die Cerebras-API | nur Modell | Antwortqualität |
+| 21 | RePrompter (Anfrage für die Suche umformulieren) | Suchanfrage | mehr Goldseiten bei unscharfen Fragen |
+| 22 | Wiederholung der Endkonfiguration | nichts | Absicherung gegen Rauschen |
 
 Kandidaten ab Runde 5 (Priorität nach Datenlage): Tools (Rechner, Vergleich, Periode, Glossar, Rückfrage),
 Datum/Chatverlauf in den Prompt, Temperatur/Sampling, Systemprompt, k, hybride Suche (BM25 + Vektor),
@@ -81,6 +77,12 @@ Maschinenlesbar: `runs/kennzahlen_alle_laeufe.csv` (wird nach jedem Lauf automat
 | 11 | Hybrid-Suche (Basis Runde 7 + rueckfrage) | 0,36 | 0,24 | 0,63 | 2,36 | 2,30 | 53 % | 90 s | vorläufig behalten (höchste Judge-Note, aber Fakten-Recall −0,08; Ausnahme, siehe Details) |
 | 12 | + Reranker bge-reranker-v2-m3 | 0,45 | 0,50 | 0,62 | 2,46 | 2,47 | 67 % | 88 s | behalten (Recall +0,26, Fakten-Recall +0,18, nichts schlechter) |
 | 13 | Reranker ohne Hybrid-Suche | 0,43 | 0,49 | 0,66 | 2,39 | 2,40 | 57 % | 100 s | Hybrid-Suche aus (im Rauschen, einfachere Pipeline) |
+| 14 | k = 15 (Basis Runde 12) | 0,43 | 0,52 | 0,68 | 2,43 | 2,47 | 63 % | 117 s | verworfen (Antworten gleich, 29 s langsamer) → k bleibt 10 |
+| 15 | + Chatverlauf | 0,46 | 0,50 | 0,63 | 2,48 | 2,47 | 57 % | 95 s | behalten (M08 1,25 → 4,00, Rest unberührt) |
+| 16 | + `periode` als Metadatenfilter | 0,48 | 0,51 | 0,68 | 2,47 | 2,53 | 63 % | 104 s | behalten (Goldseiten 29 → 32, kein Rückschritt) |
+| 17 | + Chunk-Überschriften | 0,46 | 0,52 | 0,67 | 2,53 | 2,47 | 73 % | 100 s | behalten (Fakten-Recall +0,06, kein Rückschritt) |
+| 18 | + Auflistungs-Tool | 0,45 | 0,55 | 0,71 | 2,59 | 2,57 | 73 % | 104 s | behalten (K06 2,25 → 3,25, Goldseiten 30 → 37) |
+| 19 | + Contextual Retrieval (Kontextsatz je Zahlen-Chunk) | 0,44 | 0,53 | 0,73 | 2,68 | 2,57 | 70 % | 116 s | verworfen (Fakten-Recall −0,06, über 2 SE; Goldseiten 37 → 37) |
 
 ## Runden im Detail
 
@@ -533,7 +535,8 @@ Das adressiert erst der Modellwechsel.
   (`python ingest.py --strategy fixed --embedding bge-m3 --reuse-chunks --headers`, 8 Minuten). Gleiche 17.757 Chunks, davor z. B.
   `[Volkswagen AG · Geschäftsbericht 2021 (Geschäftsjahr 2021) · Seite 2 · Abschnitt: Wesentliche Zahlen]`. Die Kopfzeile entsteht ohne LLM
   aus Dateiname, Metadaten und – nur bei den Geschäftsberichten – den PDF-Lesezeichen. Sie geht auch an das Modell mit.
-  Eine LLM-generierte Variante (Contextual Retrieval) ist als optionale Runde vorgemerkt.- **Vortest (nur Suche):** Goldseiten in den Top 10: 32 → 29 von 68, also zunächst ein Rückgang.
+  Eine LLM-generierte Variante (Contextual Retrieval) ist als optionale Runde vorgemerkt.
+- **Vortest (nur Suche):** Goldseiten in den Top 10: 32 → 29 von 68, also zunächst ein Rückgang.
 - **Lauf:** `runs/2026-12-15_153837_fixed_bge-m3_k10`
 - **Ergebnis (Runde 16 → 17):** **Fakten-Recall 0,62 → 0,68 (+0,06, über der Schwelle)** · Context Precision 0,48 → 0,46 · Context Recall
   0,51 → 0,52 · Semantic Similarity 0,68 → 0,67 · **Judge gesamt 2,47 → 2,53** (bester Wert der Serie) · Korrektheit 2,53 → 2,47 ·
@@ -555,10 +558,38 @@ Das adressiert erst der Modellwechsel.
   plus genau einem genannten Dokumenttyp).
 - **Änderung:** gegenüber Runde 17 nur `FEATURES["auflistung"] = True` (`tools.auflistung`, `rag.auflisten`). Je Dokument kommt der erste
   Chunk (Seite 1: Titel, Datum, Kernaussage) vor die Suchtreffer, höchstens 15 Dokumente, dazu ein Hinweis an das Modell mit der Anzahl.
-- **Vortest:** Im Dataset greift das Tool nur bei K06, dort 8 Dokumente und 8 von 8 Goldseiten (vorher 1).- **Lauf:** `runs/2026-12-17_110629_fixed_bge-m3_k10`
+- **Vortest:** Im Dataset greift das Tool nur bei K06, dort 8 Dokumente und 8 von 8 Goldseiten (vorher 1).
+- **Lauf:** `runs/2026-12-17_110629_fixed_bge-m3_k10`
 - **Ergebnis (Runde 17 → 18):** Judge gesamt 2,53 → **2,59** (bester Wert der Serie) · Korrektheit 2,47 → 2,57 · Vollständigkeit 2,07 → 2,07 ·
   Belegtreue 2,77 → 2,83 · Verhalten 73 % → 73 % · Context Recall 0,52 → 0,55 · Context Precision 0,46 → 0,45 · Semantic Similarity
   0,67 → 0,71 · Ø 100 → 104 s. **Goldseiten im Kontext 30 → 37.** Kein Wert verschlechtert sich über seiner Schwelle.
 - **Zielfrage:** K06 nennt alle 8 Ad-hocs 2022 mit Datum und Quelle (Goldseiten 1 → 8, Fakten-Recall 1,0), Judge 2,25 → 3,25. Abzug gibt
   es noch für Details, die nicht auf Seite 1 stehen (Nachfolger von Diess, Preisspanne), und für Sätze, die Titel kopieren.
 - **Entscheidung:** behalten. Gezielter Gewinn bei der Aufzählungsfrage, ohne Wirkung auf die übrigen 29 Fragen.
+
+### Runde 19: Contextual Retrieval (Kontextsatz je Zahlen-Chunk)
+- **Adressierte Schwachstelle:** Kennzahlentabellen. Ein Tabellen-Chunk besteht fast nur aus Zahlen und Zeilenresten; Kopfzeile und
+  Abschnittstitel (Runde 17) sagen nur, *wo* er steht, nicht *was* er enthält. Fragen nach einer Kennzahl finden diese Seiten deshalb
+  schlecht (E01, M07 fehlen weiterhin, Goldseiten 37 von 68).
+- **Hypothese:** Ein kurzer Satz, der beschreibt, welche Kennzahlen, Konzernbereiche und Zeiträume der Chunk enthält (ohne Zahlenwerte),
+  gibt Embedding, BM25 und Reranker die fehlenden Begriffe. Erwartet: mehr Goldseiten und höherer Fakten-Recall bei Kennzahlenfragen,
+  keine Wirkung auf Text-Chunks.
+- **Änderung:** gegenüber Runde 18 nur `config.CHUNK_CONTEXT = True`, also die neue Collection `vw_fixed_1000_250_bge-m3_hdr_ctx`
+  (`python ingest.py --strategy fixed --embedding bge-m3 --reuse-chunks --headers --context data/kontexte.jsonl`). Gleiche 17.757 Chunks;
+  bei den 1.414 Chunks mit mindestens 15 % Ziffern (812 Seiten) steht nach der Kopfzeile eine Zeile `Kontext: …`.
+- **Erzeugung der Kontexte:** `contextual.py` (Prompt `PROMPT`: 1–2 Sätze, höchstens 50 Wörter, keine Zahlenwerte; das Modell sieht die
+  ganze Seite und den Chunk). Für diese Arbeit einmalig von einer Claude-Code-Session (Claude Opus 5.5) geschrieben, aus Kosten- und
+  Zeitgründen; im Mittel 21,5 Wörter, höchstens 36. Im Code ist derselbe Schritt auch über die Cerebras-API angelegt
+  (`python contextual.py api --model …`), geschätzt rund 0,40 $ für alle 1.414 Chunks; dieser Weg ist noch nicht gelaufen.
+- **Lauf:** `runs/2026-12-17_175507_fixed_bge-m3_k10`
+- **Ergebnis (Runde 18 → 19):** **Fakten-Recall 0,68 → 0,62 (−0,06, Standardfehler 0,026, also über 2 SE)** · Context Recall 0,55 → 0,53 ·
+  Context Precision 0,45 → 0,44 · Semantic Similarity 0,71 → 0,73 · Judge gesamt 2,59 → 2,68 (im Rauschen, Schwelle ±0,20) ·
+  Korrektheit 2,57 → 2,57 · Vollständigkeit 2,07 → 2,20 · Belegtreue 2,83 → 2,93 · Verhalten 73 % → 70 % · Ø 104 → 116 s.
+  **Goldseiten im Kontext 37 → 37.** 34 der 300 Treffer tragen eine Kontextzeile.
+- **Einordnung:** Die Zielschwäche bleibt: Bei E01 und M07 kommt die Kennzahlenübersicht weiterhin nicht in den Kontext. Stattdessen
+  verdrängen Chunks mit Kontextzeile ihre Nachbarn ohne Kontextzeile. Bei K02 liegt dieselbe Seite (Geschäftsbericht 2024, S. 136) im
+  Kontext, aber der Chunk mit Kontextzeile statt des Nachbar-Chunks, der die Prognosewerte enthält (Fakten 4 → 1 von 7). Bei E08 schieben
+  sich Tabellen-Chunks aus Zwischenberichten vor die Pressemitteilung mit der gesuchten Rendite. Weil nur zahlenlastige Chunks einen Satz
+  bekommen, entsteht ein Ungleichgewicht zugunsten der Tabellen, auch wo der Fließtext die Antwort trägt.
+- **Entscheidung:** verworfen, `CHUNK_CONTEXT = False`. Der Fakten-Recall fällt über der Schwelle, die Goldseiten steigen nicht, die
+  Antwortwerte liegen im Rauschen. Code (`contextual.py`, `ingest.py --context`) und die Kontexte (`data/kontexte.jsonl`) bleiben im Repo.

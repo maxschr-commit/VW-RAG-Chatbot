@@ -54,7 +54,8 @@ def collection_index() -> dict[tuple[str, str], dict]:
     index = {}
     for c in _client.list_collections():
         meta = c.metadata or {}
-        if "strategy" in meta and "embedding" in meta and bool(meta.get("headers")) == config.CHUNK_HEADERS:
+        if "strategy" in meta and "embedding" in meta and bool(meta.get("headers")) == config.CHUNK_HEADERS \
+                and bool(meta.get("context")) == config.CHUNK_CONTEXT:
             index[(meta["strategy"], meta["embedding"])] = {"name": c.name, "count": c.count()}
     return index
 

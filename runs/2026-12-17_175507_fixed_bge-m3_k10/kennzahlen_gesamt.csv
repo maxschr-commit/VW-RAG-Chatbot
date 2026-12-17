@@ -1,0 +1,2 @@
+﻿fragen;Context Precision;Context Recall;Context Recall (Fakten);Semantic Similarity;Judge: Korrektheit;Judge: Vollständigkeit;Judge: Belegtreue;Judge: Struktur/Prägnanz;Judge: Gesamt;Verhalten erfüllt;Antwortzeit gesamt [s];davon Retrieval [s];davon Denkphase [s];davon Antwort [s]
+30;0,44;0,528;0,622;0,734;2,567;2,2;2,933;3,033;2,683;0,7;115,57;14,601;96,897;4,071

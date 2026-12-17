@@ -26,12 +26,20 @@ EMBEDDINGS = ["minilm", "bge-m3"]
 DEFAULT_EMBEDDING = "bge-m3"
 
 # Je Chunking-Strategie und Embedding eine eigene Collection, damit sich Experimente nicht vermischen
-def collection_name(strategy: str, embedding: str = DEFAULT_EMBEDDING, headers: bool | None = None) -> str:
+def collection_name(strategy: str, embedding: str = DEFAULT_EMBEDDING, headers: bool | None = None,
+                    context: bool | None = None) -> str:
     headers = CHUNK_HEADERS if headers is None else headers
-    return f"vw_{strategy}_{CHUNK_SIZE}_{CHUNK_OVERLAP}_{embedding}" + ("_hdr" if headers else "")
+    context = CHUNK_CONTEXT if context is None else context
+    return f"vw_{strategy}_{CHUNK_SIZE}_{CHUNK_OVERLAP}_{embedding}" + ("_hdr" if headers else "") + ("_ctx" if context else "")
 
 # Kopfzeile mit Herkunft (Bericht, Zeitraum, Seite, Abschnitt) vor jedem Chunk; eigene Collection mit Suffix _hdr (Runde 17)
 CHUNK_HEADERS = True
+# Contextual Retrieval: LLM-Kontextsatz vor zahlenlastigen Chunks (contextual.py), eigene Collection mit Suffix _ctx (Runde 19)
+CHUNK_CONTEXT = False
+CONTEXT_MIN_DIGITS = 0.15                 # nur Chunks ab 15 % Ziffernanteil (Tabellen, Kennzahlenübersichten)
+CEREBRAS_BASE_URL = "https://api.cerebras.ai/v1"
+CONTEXT_API_MODEL = None                  # Modell-ID erst mit Key über /v1/models festlegen
+CONTEXT_API_RPM = 30                      # Anfragen pro Minute (Gratis-Kontingent)
 
 # Retrieval
 N_RESULTS = 10

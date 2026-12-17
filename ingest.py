@@ -153,6 +153,9 @@ def chunks_from_existing(client, strategy: str, target: str) -> tuple[list[str],
     (spart Laden und Chunking, wenn nur das Embedding-Modell gewechselt wird)."""
     prefix = f"vw_{strategy}_{config.CHUNK_SIZE}_{config.CHUNK_OVERLAP}_"
     for c in client.list_collections():
+        meta = c.metadata or {}
+        if meta.get("headers") or meta.get("context"):   # nur Rohchunks übernehmen, sonst doppelte Kopfzeilen
+            continue
         if c.name.startswith(prefix) and c.name != target:
             data = client.get_collection(c.name).get(include=["documents", "metadatas"])
             pairs = sorted(zip(data["documents"], data["metadatas"]), key=lambda p: p[1]["chunk_id"])
@@ -161,10 +164,11 @@ def chunks_from_existing(client, strategy: str, target: str) -> tuple[list[str],
     return None
 
 
-def ingest(strategy: str, embedding: str, reuse_chunks: bool = False, headers: bool = False) -> int:
+def ingest(strategy: str, embedding: str, reuse_chunks: bool = False, headers: bool = False,
+           context: str | None = None) -> int:
     t0 = time.time()
     client = chromadb.PersistentClient(path=str(config.CHROMA_PATH))
-    name = config.collection_name(strategy, embedding, headers)
+    name = config.collection_name(strategy, embedding, headers, bool(context))
 
     loaded = chunks_from_existing(client, strategy, name) if reuse_chunks else None
     texts, metas = loaded or chunk_documents(strategy, t0)
@@ -173,13 +177,23 @@ def ingest(strategy: str, embedding: str, reuse_chunks: bool = False, headers: b
         texts = [header(files[m["source"]], m) + t for t, m in zip(texts, metas)]
         metas = [{**m, "headers": True} for m in metas]
         print(f"Kopfzeilen ergänzt, Beispiel:\n  {texts[0][:200]!r} ({time.time() - t0:.0f}s)")
+    if context:                                   # Contextual Retrieval: Kontextsatz zwischen Kopfzeile und Text
+        import contextual
+        ctx = contextual.load(context)
+        def with_ctx(t, k):
+            head, sep, rest = t.partition("]\n") if headers else ("", "", t)
+            return f"{head}{sep}Kontext: {k}\n{rest}"
+        texts = [with_ctx(t, ctx[m["chunk_id"]]) if m["chunk_id"] in ctx else t for t, m in zip(texts, metas)]
+        metas = [{**m, "context": m["chunk_id"] in ctx} for m in metas]
+        print(f"{sum(m['context'] for m in metas)} Kontextsätze ergänzt ({time.time() - t0:.0f}s)")
 
     if name in [c.name for c in client.list_collections()]:
         client.delete_collection(name)          # sauberer Neuaufbau, keine Altlasten
     collection = client.create_collection(
         name=name,
         embedding_function=get_embedding_function(embedding),
-        metadata={"embedding": embedding, "strategy": strategy, "hnsw:space": "cosine", "headers": headers},
+        metadata={"embedding": embedding, "strategy": strategy, "hnsw:space": "cosine", "headers": headers,
+                  "context": bool(context)},
     )
 
     batch = 500
@@ -204,6 +218,8 @@ if __name__ == "__main__":
                     help="Chunks aus vorhandener Collection derselben Strategie übernehmen")
     ap.add_argument("--headers", action="store_true",
                     help="Kopfzeile mit Herkunft vor jeden Chunk (eigene Collection mit Suffix _hdr)")
+    ap.add_argument("--context", metavar="DATEI",
+                    help="Kontextsätze aus contextual.py (JSONL) vor die Chunks (eigene Collection mit Suffix _ctx)")
     args = ap.parse_args()
     for s in args.strategy:
-        ingest(s, args.embedding, args.reuse_chunks, args.headers)
+        ingest(s, args.embedding, args.reuse_chunks, args.headers, args.context)

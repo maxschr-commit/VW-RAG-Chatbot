@@ -1,0 +1,61 @@
+{
+  "run_id": "2026-12-17_175507_fixed_bge-m3_k10",
+  "status": "fertig",
+  "gestartet": "2026-12-17T17:55:07",
+  "notiz": "Runde 19: Contextual Retrieval, Kontextsatz je Zahlen-Chunk (Basis Runde 18)",
+  "dataset": {
+    "pfad": "C:\\Users\\maxim\\ITech Locher\\golden_dataset.json",
+    "name": "VW Golden Dataset",
+    "version": "1.3",
+    "bezugsdatum": "2026-12-10",
+    "fragen": 30
+  },
+  "pipeline": {
+    "chunking": "fixed",
+    "embedding": "bge-m3",
+    "collection": "vw_fixed_1000_250_bge-m3_hdr_ctx",
+    "k": 10,
+    "chunk_size": 1000,
+    "chunk_overlap": 250,
+    "llm": "qwen3:4b",
+    "num_ctx": 16384,
+    "temperature": 0.6,
+    "top_p": 0.95,
+    "top_k": 20,
+    "system_prompt_hash": "7cc7520554",
+    "chatverlauf_genutzt": true,
+    "datum_im_prompt": false,
+    "tools": [
+      "retrieval",
+      "periode",
+      "vergleich",
+      "auflistung",
+      "rueckfrage"
+    ],
+    "features": {
+      "datum": false,
+      "chatverlauf": true,
+      "periode": true,
+      "glossar": false,
+      "vergleich": true,
+      "rechner": false,
+      "auflistung": true,
+      "rueckfrage": true
+    },
+    "periode_suchzusatz": false,
+    "periode_filter": true,
+    "chunk_headers": true,
+    "chunk_context": true,
+    "glossar_extra": 3,
+    "hybrid": true,
+    "hybrid_pool": 50,
+    "rrf_k": 60,
+    "reranker": "BAAI/bge-reranker-v2-m3"
+  },
+  "evaluation": {
+    "similarity_model": "paraphrase-multilingual",
+    "judge": "claude-cli/sonnet"
+  },
+  "question_ids": [],
+  "beendet": "2026-12-17T18:53:16"
+}
