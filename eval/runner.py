@@ -11,10 +11,10 @@ vor jeder Phase entlädt eval.models alle Modelle, die diese Phase nicht braucht
 run_benchmark() ist ein Generator, der Fortschrittsmeldungen liefert (fürs Frontend).
 rescore() wiederholt Phase 2 + 3 auf gespeicherten Antworten, ohne neu zu generieren.
 
-Baseline-Eigenschaften (alle Schalter in config.FEATURES aus, so wie der Chat im Frontend):
+Baseline-Eigenschaften (alle Schalter in config.FEATURES aus):
   - kein Chatverlauf: Folgefragen erhalten nur die letzte Nachricht
-  - kein Datumskontext: relative Zeitangaben („dieses Jahr“) muss das Modell selbst auflösen
-Ab Runde 5 werden Werkzeuge/Verlauf/Datum über config.FEATURES zugeschaltet; der Runner übergibt immer
+  - keine Zeitauflösung: relative Zeitangaben („dieses Jahr“) muss das Modell selbst auflösen
+Ab Runde 5 werden Werkzeuge und Verlauf über config.FEATURES zugeschaltet; der Runner übergibt immer
 item["history"] und das Dataset-Datum, rag.run() nutzt sie nur bei aktivem Schalter.
 Die Tool-Aufrufe landen in answers.jsonl (tool_calls) und im Manifest (pipeline.tools/features).
 """
@@ -78,14 +78,6 @@ def list_runs() -> list[Path]:
     return sorted((p for p in config.RUNS_PATH.iterdir() if (p / "manifest.json").exists()), reverse=True)
 
 
-def load_run(run_dir: str | Path) -> dict:
-    d = Path(run_dir)
-    return {"dir": d,
-            "manifest": json.loads((d / "manifest.json").read_text(encoding="utf-8")),
-            "answers": _read_jsonl(d / "answers.jsonl"),
-            "scores": _read_jsonl(d / "scores.jsonl")}
-
-
 def _manifest(cfg: RunConfig, g: dict, collection: str, n: int) -> dict:
     return {
         "run_id": None, "status": "läuft", "gestartet": datetime.now().isoformat(timespec="seconds"),
@@ -99,13 +91,11 @@ def _manifest(cfg: RunConfig, g: dict, collection: str, n: int) -> dict:
                      **config.llm_sampling(),
                      "system_prompt_hash": rag.prompt_hash(),
                      "chatverlauf_genutzt": bool(config.FEATURES.get("chatverlauf")),
-                     "datum_im_prompt": bool(config.FEATURES.get("datum")),
                      "tools": ["retrieval", *rag.active_tools()], "features": dict(config.FEATURES),
-                     "periode_suchzusatz": getattr(config, "PERIODE_SUCHZUSATZ", None),
-                     "periode_filter": getattr(config, "PERIODE_FILTER", None),
-                     "chunk_headers": getattr(config, "CHUNK_HEADERS", None),
-                     "chunk_context": getattr(config, "CHUNK_CONTEXT", None),
-                     "glossar_extra": getattr(config, "GLOSSAR_EXTRA", None),
+                     "periode_filter": config.PERIODE_FILTER,
+                     "chunk_headers": config.CHUNK_HEADERS,
+                     "chunk_context": config.CHUNK_CONTEXT,
+                     "glossar_extra": config.GLOSSAR_EXTRA,
                      "hybrid": config.HYBRID, "hybrid_pool": config.HYBRID_POOL, "rrf_k": config.RRF_K,
                      "reranker": config.RERANK_MODEL if config.RERANK else None},
         "evaluation": {"similarity_model": config.SIMILARITY_MODEL,
@@ -134,7 +124,7 @@ def _warmup(embedding: str) -> None:
 
 def _answer_one(item: dict, collection: str, k: int, stop: threading.Event, today: date | None = None) -> dict:
     """Eine Frage durch rag.run(). Verlauf (item["history"]) und Datum nutzt die Pipeline nur, wenn
-    die entsprechenden Schalter in config.FEATURES an sind."""
+    die entsprechenden Schalter in config.FEATURES an sind (chatverlauf, periode)."""
     t0 = time.perf_counter()
     hits, tool_calls = [], []
     t_ret = None

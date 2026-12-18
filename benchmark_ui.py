@@ -160,7 +160,7 @@ def build_tab(embedding_labels: dict) -> None:
                                      value=config.DEFAULT_EMBEDDING, label="Embedding-Modell")
                 k = gr.Slider(1, 20, value=config.N_RESULTS, step=1, label="Anzahl Treffer (k)")
                 use_judge = gr.Checkbox(value=True, label=f"LLM-as-a-Judge (Claude {config.JUDGE_MODEL}, zählt aufs Abo-Kontingent)")
-                judge_info = gr.Markdown(_judge_status())
+                gr.Markdown(_judge_status())
                 note = gr.Textbox(label="Notiz zur Iteration (optional)", placeholder="z. B. Baseline ohne Tools")
     with gr.Row():
         start = gr.Button("▶ Benchmark starten", variant="primary")

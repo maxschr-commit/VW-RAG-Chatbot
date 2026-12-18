@@ -38,8 +38,8 @@ Frage (+ Chatverlauf)
 | `tools.py` | Tools des Agenten: periode, vergleich, auflistung, rueckfrage (außerdem glossar und rechner, beide abgeschaltet) |
 | `rag.py` | Retrieval, Prompt mit nummerierten Quellen, Tool-Schleife und Generierung über Ollama oder Cerebras |
 | `app.py` | Gradio-Frontend mit Chat, Quellenanzeige und Benchmark-Tab |
-| `eval/`, `benchmark_ui.py`, `run_benchmark.py` | Evaluation gegen das Golden Dataset |
-| `contextual.py`, `data/kontexte.jsonl` | Contextual Retrieval: in Runde 19 getestet, nicht im Endstand |
+| `eval/`, `benchmark_ui.py`, `run_benchmark.py` | Evaluation gegen das Golden Dataset (`python -m eval.fill_judge runs/<lauf>` holt einzelne fehlende Judge-Bewertungen nach) |
+| `contextual.py`, `data/kontexte.jsonl` | Contextual Retrieval: in Runde 19 getestet, nicht im Endstand, bleibt als Option (`CHUNK_CONTEXT`) |
 | `compare_retrieval.py` | Schneller Retrieval-Vergleich zwischen Collections (frühe Vortests) |
 | `golden_dataset.json`, `GOLDEN_DATASET.md` | Testfragen mit Musterlösungen und Belegstellen |
 | `ITERATIONEN.md`, `runs/` | Iterationsprotokoll und alle Benchmark-Läufe |
@@ -143,7 +143,7 @@ Das Frontend hat zwei Tabs:
 | `FEATURES["auflistung"]` | an | Beantwortet Aufzählungsfragen über Dokumente („welche Ad-hoc-Mitteilungen …“) über Metadaten |
 | `FEATURES["rueckfrage"]` | an | Das Modell darf bei echter Mehrdeutigkeit gezielt nachfragen |
 | `FEATURES["chatverlauf"]` | an | Gibt den Verlauf an das Modell und die Folgefrage an die Suche |
-| `FEATURES["glossar"]`, `["rechner"]`, `["datum"]`, `["reprompter"]` | aus | Getestet, ohne messbaren Gewinn (siehe ITERATIONEN.md) |
+| `FEATURES["glossar"]`, `["rechner"]`, `["reprompter"]` | aus | Getestet, ohne messbaren Gewinn; bleiben als Option (siehe ITERATIONEN.md) |
 | `HYBRID`, `RERANK`, `N_RESULTS` | an, an, 10 | Hybrid-Suche, Reranker, Anzahl Chunks im Kontext |
 | `CHUNK_HEADERS` / `CHUNK_CONTEXT` | an / aus | Kopfzeilen vor den Chunks / Contextual Retrieval |
 

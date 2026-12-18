@@ -50,9 +50,6 @@ Auswertung jeweils gesamt, je Schwierigkeit, je Prüfdimension, je Quellentyp un
 | 18 | Auflistungs-Tool | alle Dokumente eines Typs/Jahres | Aufzählungsfragen |
 | 19 | Contextual Retrieval | LLM-Kontextsatz je zahlenlastigem Chunk (≥ 15 % Ziffern, neu indexieren) | Kennzahlentabellen auffindbar |
 | 20 | Modellwechsel: `gpt-oss-120b` über die Cerebras-API | nur Modell | Antwortqualität |
-| 21 | + RePrompter (nur Vortest) | – | – | – | – | – | – | – | verworfen ohne Benchmark (Vortests: Goldseiten 37 → 34–38, Fakten-Recall 0,68 → 0,57–0,64) |
-| (22a) | Wiederholung Endkonfiguration 1/2 | 0,45 | 0,55 | 0,73 | 2,79 | 2,63 | 77 % | 15 s | Schwankungsmessung |
-| (22b) | Wiederholung Endkonfiguration 2/2 | 0,45 | 0,55 | 0,78 | 2,73 | 2,80 | 80 % | 15 s | Schwankungsmessung |
 | 21 | RePrompter (Anfrage für die Suche umformulieren) | Suchanfrage | mehr Goldseiten bei unscharfen Fragen |
 | 22 | Wiederholung der Endkonfiguration (2 Läufe) | nichts | Absicherung gegen Rauschen |
 
@@ -87,6 +84,9 @@ Maschinenlesbar: `runs/kennzahlen_alle_laeufe.csv` (wird nach jedem Lauf automat
 | 18 | + Auflistungs-Tool | 0,45 | 0,55 | 0,71 | 2,59 | 2,57 | 73 % | 104 s | behalten (K06 2,25 → 3,25, Goldseiten 30 → 37) |
 | 19 | + Contextual Retrieval (Kontextsatz je Zahlen-Chunk) | 0,44 | 0,53 | 0,73 | 2,68 | 2,57 | 70 % | 116 s | verworfen (Fakten-Recall −0,06, über 2 SE; Goldseiten 37 → 37) |
 | 20 | Modellwechsel `gpt-oss-120b` (Cerebras, Basis Runde 18) | 0,46 | 0,55 | 0,74 | 2,66 | 2,57 | 73 % | 14 s | behalten (Vollständigkeit +0,33, Antwortzeit 104 → 14 s, sonst im Rauschen) |
+| 21 | + RePrompter (nur Vortest) | – | – | – | – | – | – | – | verworfen ohne Benchmark (Vortests: Goldseiten 37 → 34–38, Fakten-Recall 0,68 → 0,57–0,64) |
+| (22a) | Wiederholung Endkonfiguration 1/2 | 0,45 | 0,55 | 0,73 | 2,79 | 2,63 | 77 % | 15 s | Schwankungsmessung |
+| (22b) | Wiederholung Endkonfiguration 2/2 | 0,45 | 0,55 | 0,78 | 2,73 | 2,80 | 80 % | 15 s | Schwankungsmessung |
 
 ## Runden im Detail
 
@@ -672,4 +672,3 @@ Das adressiert erst der Modellwechsel.
   Läufe liegt die Endkonfiguration bei Judge 2,73 und Korrektheit 2,67, gegenüber Runde 18 (lokales qwen3:4b) bei 2,59 und 2,57 und der
   Baseline (Runde 1) bei 1,73 und 1,37.
 - **Entscheidung:** Endkonfiguration bestätigt.
-

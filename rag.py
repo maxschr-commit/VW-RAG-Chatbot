@@ -1,16 +1,18 @@
 """RAG-Kern: Retrieval aus ChromaDB + Antwortgenerierung mit qwen3:4b über Ollama oder einem API-Modell (Cerebras).
 
 Ab Runde 5 der Optimierung kommen Werkzeuge (tools.py) und Prompt-Erweiterungen hinzu. Jede Erweiterung
-hat einen Schalter in config.FEATURES; sind alle aus, verhält sich run() exakt wie die Baseline
-(retrieve → build_prompt → generate_stream).
+hat einen Schalter in config.FEATURES; sind alle aus, verhält sich run() wie die Baseline
+(Suche mit der Frage → Prompt mit nummerierten Quellen → Antwort).
 
 Ablauf von run() und Priorität der Werkzeuge:
   1. chatverlauf  – Folgefragen: letzte Nutzerfrage fließt in die Suche ein, Verlauf geht an das Modell
-  2. periode      – Zeitbezug auflösen (braucht das Datum); Ergebnis nutzen glossar/vergleich mit
-  3. glossar      – Fachbegriffe/Synonyme ergänzen
+  2. periode      – Zeitbezug auflösen (Prompt-Hinweise, mit PERIODE_FILTER zusätzlich Suche im passenden Bericht)
+  3. glossar      – Fachbegriffe/Synonyme ergänzen (abgeschaltet)
   4. vergleich    – mehrere Zeiträume/Prognoseverlauf → Teilsuchen, Treffer werden gemischt
-  5. Retrieval    – Originalfrage + erweiterte Suchanfrage(n), Round-Robin-Zusammenführung ohne Dubletten
-  6. Generierung  – LLM-Tools rechner/rueckfrage per Function Calling (Schleife, max. MAX_TOOL_ROUNDS)
+  5. reprompter   – Frage in Berichtssprache als zusätzliche Suchanfrage (abgeschaltet)
+  6. Retrieval    – Hybrid-Suche + Reranker; mehrere Suchanfragen im Reißverschluss ohne Dubletten
+  7. auflistung   – Aufzählungsfragen: Dokumente per Metadaten vor die Suchtreffer
+  8. Generierung  – LLM-Tools rechner/rueckfrage per Function Calling (Schleife, max. MAX_TOOL_ROUNDS)
 """
 import hashlib
 import json
@@ -38,7 +40,6 @@ eckigen Klammern, z. B. [1] oder [2][4]. Wenn du aufgrund der Quellen nicht antw
 antworte mit "In den Daten liegt kein Hinweis vor." Antworte auf Deutsch."""
 
 # Zusätze zum Systemprompt je Feature (nur aktiv, wenn der Schalter an ist)
-PROMPT_DATUM = "\nHeutiges Datum: {heute}. Beziehe relative Zeitangaben („dieses Jahr“, „im Januar“) auf dieses Datum."
 PROMPT_RECHNER = ("\nFür jede Berechnung (Differenz, Prozent, Anteil, Durchschnitt, Wachstumsrate) rufst du das Tool "
                   "„rechner“ auf und übernimmst dessen Ergebnis. Nenne den Rechenweg kurz.")
 PROMPT_RUECKFRAGE = ("\nIst die Frage ohne Klärung nicht sinnvoll beantwortbar, rufe das Tool „rueckfrage“ auf. "
@@ -167,10 +168,8 @@ def active_tools() -> list[str]:
     return [t for t in order if config.FEATURES.get(t)]
 
 
-def system_prompt(today: date | None = None) -> str:
+def system_prompt() -> str:
     p = SYSTEM_PROMPT
-    if config.FEATURES.get("datum"):
-        p += PROMPT_DATUM.format(heute=f"{(today or date.today()):%d.%m.%Y}")
     if config.FEATURES.get("rechner"):
         p += PROMPT_RECHNER
     if config.FEATURES.get("rueckfrage"):
@@ -179,10 +178,10 @@ def system_prompt(today: date | None = None) -> str:
 
 
 def prompt_hash() -> str:
-    """Hash über Systemprompt (ohne konkretes Datum) + Feature-Schalter → Iterationsdoku."""
+    """Hash über Systemprompt + Feature-Schalter → Iterationsdoku."""
     if not any(config.FEATURES.values()):                 # Baseline: gleicher Hash wie vor den Schaltern
         return hashlib.sha256(SYSTEM_PROMPT.encode()).hexdigest()[:10]
-    sig = system_prompt(date(2000, 1, 1)) + json.dumps(config.FEATURES, sort_keys=True)
+    sig = system_prompt() + json.dumps(config.FEATURES, sort_keys=True)
     return hashlib.sha256(sig.encode()).hexdigest()[:10]
 
 
@@ -192,21 +191,12 @@ def _options() -> dict:
     return {"temperature": config.TEMPERATURE, "top_p": config.TOP_P, "top_k": config.TOP_K, "num_ctx": config.NUM_CTX}
 
 
-def generate_stream(query: str, hits: list[dict]) -> Iterator[tuple[str, str]]:
-    """Streamt (art, text)-Paare mit art = "thinking" oder "answer" (Baseline ohne Tools/Verlauf).
+def _ollama_stream(messages: list[dict], llm_tools: list[dict]) -> Iterator[tuple[str, object]]:
+    """Ein Chat-Aufruf über Ollama: ("thinking"|"answer", text) und am Ende ("calls", [{id, name, args}]).
 
     qwen3:4b ist die Thinking-Variante. Mit think=True trennt Ollama den Denkprozess
     (message.thinking) sauber von der eigentlichen Antwort (message.content).
     """
-    messages = [{"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": build_prompt(query, hits)}]
-    for kind, val in _chat_loop(messages, []):
-        if kind in ("thinking", "answer"):
-            yield kind, val
-
-
-def _ollama_stream(messages: list[dict], llm_tools: list[dict]) -> Iterator[tuple[str, object]]:
-    """Ein Chat-Aufruf über Ollama: ("thinking"|"answer", text) und am Ende ("calls", [{id, name, args}])."""
     kwargs = {"tools": llm_tools} if llm_tools else {}
     calls = []
     for part in _llm.chat(model=config.LLM_MODEL, messages=messages, think=True, stream=True,
@@ -444,18 +434,15 @@ def run(query: str, collection_name: str, n_results: int = config.N_RESULTS,
         vgl = tools.vergleich(context_q, per if f.get("periode") else tools.periode(context_q, today))
         yield "tool", {"tool": "vergleich", "eingabe": context_q, "ergebnis": vgl}
 
-    # Runde 21: RePrompter – Begriffe in Berichtssprache ergänzen die Nutzerfrage in der Suche
+    # 5. Runde 21: RePrompter – Begriffe in Berichtssprache ergänzen die Nutzerfrage in der Suche
     rp = None
     if f.get("reprompter"):
         rp = reprompt(query, hist, today)
         yield "tool", {"tool": "reprompter", "eingabe": query, "ergebnis": rp}
 
-    # 5. Retrieval
-    # Runde 6: Zeitraum-Zusatz in der Suche verdrängte Chunks mit Pflichtzahlen → periode wirkt nur über die Prompt-Hinweise
-    per_zusatz = (per or {}).get("suchzusatz") if config.PERIODE_SUCHZUSATZ else None
-    expanded = " ".join(x for x in (context_q, per_zusatz) if x)
-    queries = [query] if expanded == query else [context_q, expanded]
-    queries = list(dict.fromkeys(queries))
+    # 6. Retrieval – Runde 6 (Zeitraum als Textzusatz in der Suche) wurde zurückgenommen: periode wirkt über Prompt-Hinweise
+    # und den Berichtsfilter (Runde 16), die Suchanfrage bleibt die (ggf. um die Vorfrage ergänzte) Nutzerfrage
+    queries: list = [context_q]
     if vgl:
         queries += [(s["suche"], s["filter"]) for s in vgl["teilsuchen"]]
     # Runde 16: ohne Vergleich zusätzlich im Bericht des erkannten Zeitraums suchen (Filter statt Textzusatz, vgl. Runde 6)
@@ -485,7 +472,7 @@ def run(query: str, collection_name: str, n_results: int = config.N_RESULTS,
             if len(extra) >= config.GLOSSAR_EXTRA:
                 break
         hits = hits + extra
-    # Runde 18: Aufzählungsfragen – alle passenden Dokumente per Metadaten, vor den Suchtreffern
+    # 7. Runde 18: Aufzählungsfragen – alle passenden Dokumente per Metadaten, vor den Suchtreffern
     if f.get("auflistung"):
         auf = tools.auflistung(context_q, per if f.get("periode") else tools.periode(context_q, today))
         yield "tool", {"tool": "auflistung", "eingabe": context_q, "ergebnis": auf}
@@ -498,19 +485,8 @@ def run(query: str, collection_name: str, n_results: int = config.N_RESULTS,
                             + f" laut Dokumentenverzeichnis, je eines als Quelle [1]–[{len(docs)}]. Nenne jedes davon.")
     yield "hits", hits
 
-    # 6. Generierung
-    messages = [{"role": "system", "content": system_prompt(today)}, *hist,
+    # 8. Generierung
+    messages = [{"role": "system", "content": system_prompt()}, *hist,
                 {"role": "user", "content": build_prompt(query, hits, hinweise)}]
     llm_tools = [tools.LLM_TOOLS[t] for t in ("rechner", "rueckfrage") if f.get(t)]
     yield from _chat_loop(messages, llm_tools)
-
-
-def answer(query: str, collection_name: str, n_results: int = config.N_RESULTS) -> tuple[str, list[dict]]:
-    """Nicht-streamende Variante, z. B. für die automatisierte Evaluation."""
-    hits, text = [], ""
-    for kind, val in run(query, collection_name, n_results):
-        if kind == "hits":
-            hits = val
-        elif kind == "answer":
-            text += val
-    return text.strip(), hits

@@ -5,6 +5,7 @@ __pycache__/
 .env
 .claude/settings.local.json
 .gradio/
+*.log
 
 # VW-PDFs (140 MB, öffentlich bei VW abrufbar) – nur die Quellenliste wird versioniert
 References/*

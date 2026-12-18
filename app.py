@@ -43,8 +43,9 @@ def resolve(strategy: str, embedding: str) -> dict | None:
 def selection_info(strategy: str, embedding: str) -> str:
     c = resolve(strategy, embedding)
     if c is None:
+        flags = (" --headers" if config.CHUNK_HEADERS else "") + (" --context data/kontexte.jsonl" if config.CHUNK_CONTEXT else "")
         return (f"⚠️ Für **{config.STRATEGIES[strategy]}** + **{embedding}** gibt es noch keine Collection.  \n"
-                f"Bauen mit: `python ingest.py --strategy {strategy} --embedding {embedding}`")
+                f"Bauen mit: `python ingest.py --strategy {strategy} --embedding {embedding}{flags}`")
     return f"✅ Collection `{c['name']}` · {c['count']:,} Chunks".replace(",", ".")
 
 

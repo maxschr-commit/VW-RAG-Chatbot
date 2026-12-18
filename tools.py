@@ -2,11 +2,12 @@
 
 Zwei Arten von Tools:
   Vorverarbeitung (deterministisch, vor dem Retrieval, kein LLM-Aufruf nötig)
-    periode   – relative/unscharfe Zeitangaben → konkrete Berichtszeiträume
-    glossar   – Abkürzungen/Synonyme → Fachbegriffe (Suchanfrage) + Definitionen (Prompt)
-    vergleich – mehrere Zeiträume bzw. Prognoseverlauf → je Zeitraum eine eigene Suche
+    periode    – relative/unscharfe Zeitangaben → konkrete Berichtszeiträume (+ berichtsfilter, Runde 16)
+    glossar    – Abkürzungen/Synonyme → Fachbegriffe (Suchanfrage) + Definitionen (Prompt) – abgeschaltet
+    vergleich  – mehrere Zeiträume bzw. Prognoseverlauf → je Zeitraum eine eigene Suche
+    auflistung – Aufzählungsfragen über Dokumente → Metadatenfilter (Runde 18)
   LLM-Tools (das Modell entscheidet per Function Calling, ob es sie aufruft)
-    rechner    – exakte Arithmetik (Differenzen, Anteile, Wachstumsraten)
+    rechner    – exakte Arithmetik (Differenzen, Anteile, Wachstumsraten) – abgeschaltet
     rueckfrage – gezielte Rückfrage bei nicht auflösbarer Mehrdeutigkeit
 
 Jeder Aufruf wird als dict {"tool", "eingabe", "ergebnis"} protokolliert (answers.jsonl → tool_calls).
@@ -14,8 +15,8 @@ Jeder Aufruf wird als dict {"tool", "eingabe", "ergebnis"} protokolliert (answer
 from __future__ import annotations
 
 import ast
-import operator
 import json
+import operator
 import re
 from datetime import date
 
@@ -24,7 +25,7 @@ from datetime import date
 MONATE = {"januar": 1, "jänner": 1, "februar": 2, "märz": 3, "maerz": 3, "april": 4, "mai": 5, "juni": 6,
           "juli": 7, "august": 8, "september": 9, "oktober": 10, "november": 11, "dezember": 12}
 
-# Berichte, die zu einem Zeitraum gehören (Hinweis fürs Modell und für die Suchanfrage)
+# Berichte, die zu einem Zeitraum gehören (Hinweis fürs Modell)
 BERICHT = {"Q1": "Zwischenbericht Q1 (Januar–März)", "H1": "Halbjahresfinanzbericht H1 (Januar–Juni)",
            "9M": "Zwischenbericht 9M (Januar–September)", "GJ": "Geschäftsbericht (Geschäftsjahr)"}
 
@@ -41,7 +42,7 @@ _YEAR = r"(?<![\d,.])(20(?:2[0-9])|2[0-9])(?!\d|[,.]\d|\s?(?:%|prozent|mrd|mio|t
 def periode(query: str, today: date) -> dict | None:
     """Erkennt Zeitbezüge und löst relative Angaben bezogen auf `today` auf.
 
-    Rückgabe: {"zeitraeume": [{"jahr", "periode", "text"}], "hinweise": [...], "suchzusatz": str} oder None.
+    Rückgabe: {"zeitraeume": [{"jahr", "periode", "text"}], "hinweise": [...]} oder None.
     """
     q = query.lower()
     periods: list[dict] = []
@@ -111,25 +112,7 @@ def periode(query: str, today: date) -> dict | None:
     for p in periods:
         if p["periode"] in BERICHT:
             notes.append(f"{p['text']}: Quelle {BERICHT[p['periode']]} {p['jahr']}")
-    zusatz = " ".join(dict.fromkeys(p["text"] for p in periods))
-    return {"zeitraeume": periods, "hinweise": list(dict.fromkeys(notes)), "suchzusatz": zusatz}
-
-
-def berichtsfilter(per: dict | None, query: str = "") -> list[dict]:
-    """Metadatenfilter für die Berichte, in denen die erkannten Zeiträume stehen (Runde 16).
-
-    GJ → Geschäftsbericht des Jahres · Q1/H1/9M → Zwischenberichte des Jahres · Q4 → beides (Q4 = GJ − 9M) ·
-    Monat → alle Dokumente des Jahres. Nennt die Frage selbst einen Dokumenttyp („Ad-hoc“, „Zwischenbericht“ …),
-    gilt dieser. Die Metadaten kennen nur Typ und Jahr, nicht das Quartal.
-    """
-    named = [d for d, pat in DOKTYPEN.items() if re.search(pat, query.lower())]
-    out = []
-    for p in (per or {}).get("zeitraeume", []):
-        y, t = p["jahr"], p["periode"]
-        types = {"GJ": ["Geschäftsbericht"], "Q4": ["Geschäftsbericht", "Zwischenbericht"],
-                 "Monat": [None]}.get(t, ["Zwischenbericht"])
-        out += [_f(y, d) for d in (named or types)]
-    return list({json.dumps(w, sort_keys=True): w for w in out}.values())
+    return {"zeitraeume": periods, "hinweise": list(dict.fromkeys(notes))}
 
 
 # ---------------------------------------------------------------- glossar
@@ -204,9 +187,8 @@ def glossar(query: str) -> dict | None:
             "definitionen": [e["definition"] for e in hits]}
 
 
-# ---------------------------------------------------------------- vergleich
+# ---------------------------------------------------------------- Dokumenttypen und Metadatenfilter (berichtsfilter, vergleich, auflistung)
 
-PROGNOSE = re.compile(r"prognose|ausblick|guidance|gewinnwarnung|gesenkt|angehoben|planung|ursprungsprognose")
 DOKTYPEN = {"Ad-hoc-Mitteilung": r"ad-?hoc", "Zwischenbericht": r"zwischenbericht|quartalsbericht|halbjahresbericht",
             "Geschäftsbericht": r"geschäftsbericht|\bgb\b", "Pressemitteilung": r"pressemitteilung|\bpm\b"}
 
@@ -217,23 +199,26 @@ def _f(year: int | None = None, doc_type: str | None = None) -> dict | None:
     return None if not conds else conds[0] if len(conds) == 1 else {"$and": conds}
 
 
-# ---------------------------------------------------------------- auflistung (Runde 18)
-_AUFLISTUNG = r"\b(alle|sämtliche|jede[nrs]?)\b|auflist|aufzähl|\bliste\b|welche .{0,40}gab es|wie viele .{0,20}(mitteilungen|berichte|ad-?hocs)"
+def berichtsfilter(per: dict | None, query: str = "") -> list[dict]:
+    """Metadatenfilter für die Berichte, in denen die erkannten Zeiträume stehen (Runde 16).
 
-
-def auflistung(query: str, per: dict | None) -> dict | None:
-    """Erkennt Aufzählungsfragen über Dokumente („alle Ad-hocs aus 2022“): Dokumenttyp + Aufzählungswort.
-
-    Rückgabe: {"doc_type", "jahre", "filter"} oder None. Die Dokumente selbst holt rag.auflisten über die Metadaten –
-    Ähnlichkeitssuche liefert solche Listen grundsätzlich lückenhaft.
+    GJ → Geschäftsbericht des Jahres · Q1/H1/9M → Zwischenberichte des Jahres · Q4 → beides (Q4 = GJ − 9M) ·
+    Monat → alle Dokumente des Jahres. Nennt die Frage selbst einen Dokumenttyp („Ad-hoc“, „Zwischenbericht“ …),
+    gilt dieser. Die Metadaten kennen nur Typ und Jahr, nicht das Quartal.
     """
-    q = query.lower()
-    types = [d for d, pat in DOKTYPEN.items() if re.search(pat, q)]
-    if len(types) != 1 or not re.search(_AUFLISTUNG, q):
-        return None
-    years = sorted({p["jahr"] for p in (per or {}).get("zeitraeume", [])})
-    filt = [_f(y, types[0]) for y in years] or [_f(None, types[0])]
-    return {"doc_type": types[0], "jahre": years, "filter": filt}
+    named = [d for d, pat in DOKTYPEN.items() if re.search(pat, query.lower())]
+    out = []
+    for p in (per or {}).get("zeitraeume", []):
+        y, t = p["jahr"], p["periode"]
+        types = {"GJ": ["Geschäftsbericht"], "Q4": ["Geschäftsbericht", "Zwischenbericht"],
+                 "Monat": [None]}.get(t, ["Zwischenbericht"])
+        out += [_f(y, d) for d in (named or types)]
+    return list({json.dumps(w, sort_keys=True): w for w in out}.values())
+
+
+# ---------------------------------------------------------------- vergleich (Runde 5)
+
+PROGNOSE = re.compile(r"prognose|ausblick|guidance|gewinnwarnung|gesenkt|angehoben|planung|ursprungsprognose")
 
 
 def vergleich(query: str, per: dict | None) -> dict | None:
@@ -276,6 +261,25 @@ def vergleich(query: str, per: dict | None) -> dict | None:
     if not subs:
         return None
     return {"modus": modus, "teilsuchen": subs}
+
+
+# ---------------------------------------------------------------- auflistung (Runde 18)
+_AUFLISTUNG = r"\b(alle|sämtliche|jede[nrs]?)\b|auflist|aufzähl|\bliste\b|welche .{0,40}gab es|wie viele .{0,20}(mitteilungen|berichte|ad-?hocs)"
+
+
+def auflistung(query: str, per: dict | None) -> dict | None:
+    """Erkennt Aufzählungsfragen über Dokumente („alle Ad-hocs aus 2022“): Dokumenttyp + Aufzählungswort.
+
+    Rückgabe: {"doc_type", "jahre", "filter"} oder None. Die Dokumente selbst holt rag.auflisten über die Metadaten –
+    Ähnlichkeitssuche liefert solche Listen grundsätzlich lückenhaft.
+    """
+    q = query.lower()
+    types = [d for d, pat in DOKTYPEN.items() if re.search(pat, q)]
+    if len(types) != 1 or not re.search(_AUFLISTUNG, q):
+        return None
+    years = sorted({p["jahr"] for p in (per or {}).get("zeitraeume", [])})
+    filt = [_f(y, types[0]) for y in years] or [_f(None, types[0])]
+    return {"doc_type": types[0], "jahre": years, "filter": filt}
 
 
 # ---------------------------------------------------------------- rechner (LLM-Tool)
