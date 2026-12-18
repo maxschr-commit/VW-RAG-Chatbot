@@ -6,6 +6,7 @@ chromadb
 spacy
 gradio
 ollama
+python-dotenv         # liest CEREBRAS_API_KEY aus .env
 rank_bm25             # Stichwortsuche für die Hybrid-Suche (hybrid.py)
 transformers          # Reranker (rerank.py)
 torch                 # Reranker; für die GPU: pip install torch --index-url https://download.pytorch.org/whl/cu126

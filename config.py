@@ -11,7 +11,7 @@ CHROMA_PATH = BASE_DIR / "chroma_db"      # persistente Vektordatenbank
 SPACY_MODEL = "de_core_news_sm"
 CHUNK_SIZE = 1000
 CHUNK_OVERLAP = 250
-DEFAULT_STRATEGY = "spacy"
+DEFAULT_STRATEGY = "fixed"     # Endstand (Runde 4: Fixed vor spaCy/Recursive)
 # Chunking-Strategien mit Anzeigenamen fürs Frontend
 STRATEGIES = {
     "spacy": "spaCy (satzbasiert)",
