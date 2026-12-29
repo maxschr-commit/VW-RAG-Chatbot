@@ -1,4 +1,4 @@
-"""Reranker (Runde 12): bewertet Frage und Chunk gemeinsam und sortiert die Kandidaten der Suche neu.
+"""Reranker: bewertet Frage und Chunk gemeinsam und sortiert die Kandidaten der Suche neu.
 
 Embedding und BM25 vergleichen Frage und Chunk getrennt voneinander. Ein Cross-Encoder liest beide zusammen und erkennt so
 genauer, ob der Chunk die Frage beantwortet. Das ist für alle Chunks zu langsam, deshalb nur für die Kandidaten.

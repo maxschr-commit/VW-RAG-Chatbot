@@ -13,7 +13,6 @@ import rag
 from eval import judge, models, report, runner
 
 _stop = threading.Event()          # Stopp-Signal für den laufenden Benchmark
-LEVELS = ["Gesamt", "Schwierigkeit", "Prüfdimensionen", "Quellentypen", "Erwartete Tools"]
 QUESTION_COLS = ["id", "schwierigkeit", "context_precision", "context_recall", "semantic_similarity",
                  "judge_korrektheit", "judge_vollstaendigkeit", "judge_belegtreue", "judge_struktur",
                  "verhalten_ok", "total_s", "judge_fazit"]
@@ -41,6 +40,7 @@ def load_dataset(upload_path: str | None):
 def _judge_status() -> str:
     ok, info = judge.available()
     return ("✅ " if ok else "⚠️ ") + "Judge: " + info
+
 
 def _run_choices():
     return [p.name for p in runner.list_runs()]
@@ -113,8 +113,6 @@ def show_run(run_id):
     aggs = report.aggregates(df)
     if not df.empty and not (d / "report.xlsx").exists():
         report.write_report(d)
-    if not df.empty and not (d / "kennzahlen_gesamt.csv").exists():
-        report.write_csvs(d)                     # ältere Läufe ohne CSV nachträglich ergänzen
     candidates = [d / "report.xlsx", *sorted(d.glob("kennzahlen_*.csv")), config.RUNS_PATH / "kennzahlen_alle_laeufe.csv",
                   d / "answers.jsonl", d / "scores.jsonl", d / "manifest.json"]
     files = [str(p) for p in candidates if p.exists()]
@@ -137,7 +135,7 @@ def refresh_runs():
 
 # ---------- UI ----------
 
-def build_tab(embedding_labels: dict) -> None:
+def build_tab() -> None:
     dataset_path = gr.State(None)
     gr.Markdown("### Benchmark (Admin)\nGolden Dataset durch die Pipeline schicken und automatisch bewerten: "
                 "Context Precision/Recall, Semantic Similarity, LLM-as-a-Judge (Claude Sonnet über die CLI), "
@@ -154,9 +152,9 @@ def build_tab(embedding_labels: dict) -> None:
         with gr.Column(scale=2):
             with gr.Group():
                 gr.Markdown("**2 · Konfiguration**")
-                strategy = gr.Radio([(l, k) for k, l in config.STRATEGIES.items()], value=config.DEFAULT_STRATEGY,
+                strategy = gr.Radio([(label, key) for key, label in config.STRATEGIES.items()], value=config.DEFAULT_STRATEGY,
                                     label="Chunking-Strategie")
-                embedding = gr.Radio([(embedding_labels[e], e) for e in config.EMBEDDINGS],
+                embedding = gr.Radio([(label, key) for key, label in config.EMBEDDINGS.items()],
                                      value=config.DEFAULT_EMBEDDING, label="Embedding-Modell")
                 k = gr.Slider(1, 20, value=config.N_RESULTS, step=1, label="Anzahl Treffer (k)")
                 use_judge = gr.Checkbox(value=True, label=f"LLM-as-a-Judge (Claude {config.JUDGE_MODEL}, zählt aufs Abo-Kontingent)")
@@ -192,7 +190,7 @@ def build_tab(embedding_labels: dict) -> None:
     with gr.Row():
         run_a = gr.Dropdown(label="Lauf A", choices=_run_choices())
         run_b = gr.Dropdown(label="Lauf B", choices=_run_choices())
-        level = gr.Radio(LEVELS, value="Gesamt", label="Ebene")
+        level = gr.Radio(list(report.CSV_FILES), value="Gesamt", label="Ebene")
         cmp_btn = gr.Button("Vergleichen")
     cmp_out = gr.Dataframe(wrap=True)
 

@@ -1,22 +1,14 @@
 """Benchmark-Lauf: Golden Dataset durch die RAG-Pipeline schicken, bewerten, speichern.
 
-Die Pipeline (rag.py) wird nur aufgerufen, nicht verändert. Ein Lauf besteht aus drei Phasen,
-vor jeder Phase entlädt eval.models alle Modelle, die diese Phase nicht braucht:
+Vor jeder Phase entlädt eval.models alle Modelle, die diese Phase nicht braucht:
 
-  Phase 1  Generierung   GPU: LLM + Retrieval-Embedding     -> answers.jsonl
-  Phase 2  Metriken      GPU: nur Similarity-Modell          -> scores.jsonl
-  Phase 3  Judge         keine GPU (Claude Code CLI)         -> scores.jsonl (ergänzt)
-  danach   Report        alle Modelle entladen               -> report.xlsx
+  Phase 1  Generierung   LLM + Retrieval-Embedding    -> answers.jsonl
+  Phase 2  Metriken      nur Similarity-Modell        -> scores.jsonl
+  Phase 3  Judge         Claude Code CLI, keine GPU   -> scores.jsonl (ergänzt)
+  danach   Report        alle Modelle entladen        -> report.xlsx, kennzahlen_*.csv
 
 run_benchmark() ist ein Generator, der Fortschrittsmeldungen liefert (fürs Frontend).
 rescore() wiederholt Phase 2 + 3 auf gespeicherten Antworten, ohne neu zu generieren.
-
-Baseline-Eigenschaften (alle Schalter in config.FEATURES aus):
-  - kein Chatverlauf: Folgefragen erhalten nur die letzte Nachricht
-  - keine Zeitauflösung: relative Zeitangaben („dieses Jahr“) muss das Modell selbst auflösen
-Ab Runde 5 werden Werkzeuge und Verlauf über config.FEATURES zugeschaltet; der Runner übergibt immer
-item["history"] und das Dataset-Datum, rag.run() nutzt sie nur bei aktivem Schalter.
-Die Tool-Aufrufe landen in answers.jsonl (tool_calls) und im Manifest (pipeline.tools/features).
 """
 import json
 import threading
@@ -42,7 +34,7 @@ class RunConfig:
     use_judge: bool = True
     judge_model: str = config.JUDGE_MODEL
     dataset_path: str = str(config.GOLDEN_DATASET)
-    note: str = ""                                          # freie Notiz zur Iteration
+    note: str = ""                                          # freie Notiz zum Lauf
 
 
 # ---------- Dateien ----------
@@ -62,12 +54,6 @@ def _write_json(path: Path, data) -> None:
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def _read_jsonl(path: Path) -> list[dict]:
-    if not path.exists():
-        return []
-    return [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines() if l.strip()]
-
-
 def _write_jsonl(path: Path, rows: list[dict]) -> None:
     path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
 
@@ -82,7 +68,7 @@ def _manifest(cfg: RunConfig, g: dict, collection: str, n: int) -> dict:
     return {
         "run_id": None, "status": "läuft", "gestartet": datetime.now().isoformat(timespec="seconds"),
         "notiz": cfg.note,
-        "dataset": {"pfad": cfg.dataset_path, "name": g["meta"].get("name"), "version": g["meta"].get("version"),
+        "dataset": {"pfad": Path(cfg.dataset_path).name, "name": g["meta"].get("name"), "version": g["meta"].get("version"),
                     "bezugsdatum": g["meta"].get("erstellt"), "fragen": n},
         "pipeline": {"chunking": cfg.strategy, "embedding": cfg.embedding, "collection": collection, "k": cfg.k,
                      "chunk_size": config.CHUNK_SIZE, "chunk_overlap": config.CHUNK_OVERLAP,
@@ -90,12 +76,8 @@ def _manifest(cfg: RunConfig, g: dict, collection: str, n: int) -> dict:
                      "num_ctx": config.NUM_CTX if config.LLM_PROVIDER == "ollama" else None,
                      **config.llm_sampling(),
                      "system_prompt_hash": rag.prompt_hash(),
-                     "chatverlauf_genutzt": bool(config.FEATURES.get("chatverlauf")),
-                     "tools": ["retrieval", *rag.active_tools()], "features": dict(config.FEATURES),
-                     "periode_filter": config.PERIODE_FILTER,
-                     "chunk_headers": config.CHUNK_HEADERS,
-                     "chunk_context": config.CHUNK_CONTEXT,
-                     "glossar_extra": config.GLOSSAR_EXTRA,
+                     "tools": ["retrieval", *(t for t, on in config.FEATURES.items() if on and t != "chatverlauf")],
+                     "features": dict(config.FEATURES), "chunk_headers": config.CHUNK_HEADERS,
                      "hybrid": config.HYBRID, "hybrid_pool": config.HYBRID_POOL, "rrf_k": config.RRF_K,
                      "reranker": config.RERANK_MODEL if config.RERANK else None},
         "evaluation": {"similarity_model": config.SIMILARITY_MODEL,
@@ -122,9 +104,8 @@ def _warmup(embedding: str) -> None:
         client.embed(model=m, input=["warmup"])
 
 
-def _answer_one(item: dict, collection: str, k: int, stop: threading.Event, today: date | None = None) -> dict:
-    """Eine Frage durch rag.run(). Verlauf (item["history"]) und Datum nutzt die Pipeline nur, wenn
-    die entsprechenden Schalter in config.FEATURES an sind (chatverlauf, periode)."""
+def _answer_one(item: dict, collection: str, k: int, stop: threading.Event, today: date | None) -> dict:
+    """Eine Frage durch die Pipeline schicken, dabei Zeiten, Quellen und Tool-Aufrufe festhalten."""
     t0 = time.perf_counter()
     hits, tool_calls = [], []
     t_ret = None
@@ -151,7 +132,8 @@ def _answer_one(item: dict, collection: str, k: int, stop: threading.Event, toda
     t_first = t_first or t_end
     return {
         "id": item["id"], "question": item["question"], "answer": answer.strip(), "aborted": aborted,
-        "hits": [{"text": h["text"], "meta": h["meta"], "distance": None if h["distance"] is None else round(h["distance"], 4)} for h in hits],
+        "hits": [{"text": h["text"], "meta": h["meta"],
+                  "distance": None if h["distance"] is None else round(h["distance"], 4)} for h in hits],
         "timing": {"retrieval_s": round(t_ret, 2), "thinking_s": round(t_first - t1, 2),
                    "answer_s": round(t_end - t_first, 2), "total_s": round(t_end - t0, 2)},
         "thinking_chars": thinking_chars, "tool_calls": tool_calls,
@@ -161,12 +143,10 @@ def _answer_one(item: dict, collection: str, k: int, stop: threading.Event, toda
 
 # ---------- Phase 2 + 3: Bewertung ----------
 
-def _score(run_dir: Path, g: dict, cfg_judge: tuple[bool, str], stop: threading.Event,
-           early: dict | None = None):
-    """early = {"executor": ..., "futures": {id: Future}}: Judge-Aufrufe, die schon während der
-    Generierung gestartet wurden (Judge läuft in der Cloud, blockiert die GPU nicht)."""
+def _score(run_dir: Path, g: dict, use_judge: bool, judge_model: str, stop: threading.Event, early: dict | None = None):
+    """early = {id: Future}: Judge-Aufrufe, die schon während der Generierung gestartet wurden."""
     items = {i["id"]: i for i in g["items"]}
-    answers = [a for a in _read_jsonl(run_dir / "answers.jsonl") if a["id"] in items]
+    answers = [a for a in report.read_jsonl(run_dir / "answers.jsonl") if a["id"] in items]
     if not answers:
         yield "Keine Antworten zum Bewerten gefunden."
         return
@@ -186,7 +166,6 @@ def _score(run_dir: Path, g: dict, cfg_judge: tuple[bool, str], stop: threading.
     yield f"Phase 2 fertig: {len(scores)} Fragen bewertet · {models.status_text()}"
 
     # Phase 3: Judge über die Claude CLI – keine GPU nötig, also alles entladen
-    use_judge, judge_model = cfg_judge
     if use_judge:
         models.release_all()
         ok, info = judge.available()
@@ -197,7 +176,7 @@ def _score(run_dir: Path, g: dict, cfg_judge: tuple[bool, str], stop: threading.
             by_id = {s["id"]: s for s in scores}
             done = 0
             with ThreadPoolExecutor(max_workers=config.JUDGE_WORKERS) as ex:
-                pre = (early or {}).get("futures", {})
+                pre = early or {}
                 futs = {(pre[a["id"]] if a["id"] in pre
                          else ex.submit(judge.judge_one, items[a["id"]], a, judge_model, dataset_date)): a["id"]
                         for a in answers}
@@ -215,24 +194,22 @@ def _score(run_dir: Path, g: dict, cfg_judge: tuple[bool, str], stop: threading.
             _write_jsonl(run_dir / "scores.jsonl", scores)
 
     try:                                       # ein Report-Fehler darf die gespeicherten Ergebnisse nicht gefährden
-        report.write_report(run_dir, g)
+        report.write_report(run_dir)
         yield f"Report geschrieben: {run_dir / 'report.xlsx'}"
     except Exception as e:
         yield f"⚠️ Excel-Report fehlgeschlagen ({e}) – Rohdaten liegen in answers.jsonl / scores.jsonl."
 
 
-def rescore(run_dir: str | Path, use_judge: bool = True, judge_model: str = config.JUDGE_MODEL,
-            stop: threading.Event | None = None):
+def rescore(run_dir: Path, use_judge: bool = True, stop: threading.Event | None = None):
     """Phase 2 + 3 erneut auf gespeicherten Antworten (z. B. nach Änderung am Judge-Prompt)."""
-    run_dir, stop = Path(run_dir), stop or threading.Event()
+    stop = stop or threading.Event()
     man = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
-    snap = run_dir / "dataset_snapshot.json"                 # exakt das Dataset, mit dem generiert wurde
-    g = load_dataset(snap if snap.exists() else man["dataset"]["pfad"])
-    man["evaluation"]["judge"] = f"claude-cli/{judge_model}" if use_judge else None
+    g = load_dataset(run_dir / "dataset_snapshot.json")      # exakt das Dataset, mit dem generiert wurde
+    man["evaluation"]["judge"] = f"claude-cli/{config.JUDGE_MODEL}" if use_judge else None
     man["neu_bewertet"] = datetime.now().isoformat(timespec="seconds")
     _write_json(run_dir / "manifest.json", man)
     try:
-        yield from _score(run_dir, g, (use_judge, judge_model), stop)
+        yield from _score(run_dir, g, use_judge, config.JUDGE_MODEL, stop)
         if not man["status"].startswith("abgebrochen"):
             man["status"] = "fertig"
         _write_json(run_dir / "manifest.json", man)
@@ -261,17 +238,16 @@ def run_benchmark(cfg: RunConfig, stop: threading.Event | None = None):
 
     try:
         # Phase 1: nur LLM + Retrieval-Embedding auf der GPU
-        needed = ({config.LLM_MODEL} if config.LLM_PROVIDER == "ollama" else set()) | ({m} if (m := models.retrieval_model(cfg.embedding)) else set())
-        removed = models.ensure_only(needed)
+        needed = {models.retrieval_model(cfg.embedding), config.LLM_MODEL if config.LLM_PROVIDER == "ollama" else None}
+        removed = models.ensure_only(needed - {None})
         yield f"Phase 1 · Generierung – entladen: {', '.join(removed) or '–'} · Modelle werden geladen …"
         _warmup(cfg.embedding)
         yield f"Lauf {run_id} · {len(items)} Fragen · {models.status_text()}"
 
         answers = []
         # Judge parallel zur Generierung: jede fertige Antwort geht sofort an den Judge (Cloud, keine GPU)
-        early = None
-        if cfg.use_judge and judge.available()[0]:
-            early = {"executor": ThreadPoolExecutor(max_workers=config.JUDGE_WORKERS), "futures": {}}
+        early: dict = {}
+        executor = ThreadPoolExecutor(max_workers=config.JUDGE_WORKERS) if cfg.use_judge and judge.available()[0] else None
         today = _dataset_date(g)                               # relative Zeitangaben beziehen sich aufs Dataset-Datum
         t_start = time.time()
         for n, item in enumerate(items, 1):
@@ -287,8 +263,8 @@ def run_benchmark(cfg: RunConfig, stop: threading.Event | None = None):
             if rec.get("aborted"):
                 break
             answers.append(rec)
-            if early is not None and not rec.get("error"):
-                early["futures"][rec["id"]] = early["executor"].submit(
+            if executor and not rec.get("error"):
+                early[rec["id"]] = executor.submit(
                     judge.judge_one, item, rec, cfg.judge_model, g["meta"].get("erstellt", ""))
             with open(run_dir / "answers.jsonl", "a", encoding="utf-8") as f:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
@@ -297,8 +273,8 @@ def run_benchmark(cfg: RunConfig, stop: threading.Event | None = None):
                    + (f" ⚠️ {rec['error']}" if rec.get("error") else "") + f" · Rest ca. {eta / 60:.0f} min")
 
         if stop.is_set():
-            if early is not None:
-                early["executor"].shutdown(wait=False, cancel_futures=True)
+            if executor:
+                executor.shutdown(wait=False, cancel_futures=True)
             man["status"] = f"abgebrochen nach {len(answers)}/{len(items)} Fragen"
             _write_json(run_dir / "manifest.json", man)
             yield f"⏹️ {man['status']} – mit „Neu bewerten“ lassen sich die vorhandenen Antworten auswerten."
@@ -306,10 +282,10 @@ def run_benchmark(cfg: RunConfig, stop: threading.Event | None = None):
             return
 
         try:
-            yield from _score(run_dir, g, (cfg.use_judge, cfg.judge_model), stop, early)
+            yield from _score(run_dir, g, cfg.use_judge, cfg.judge_model, stop, early)
         finally:
-            if early is not None:
-                early["executor"].shutdown(wait=False, cancel_futures=True)
+            if executor:
+                executor.shutdown(wait=False, cancel_futures=True)
         man["status"] = "fertig"
         man["beendet"] = datetime.now().isoformat(timespec="seconds")
         _write_json(run_dir / "manifest.json", man)

@@ -1,22 +1,13 @@
 """Werkzeuge des agentischen Chatbots.
 
-Zwei Arten von Tools:
-  Vorverarbeitung (deterministisch, vor dem Retrieval, kein LLM-Aufruf nötig)
-    periode    – relative/unscharfe Zeitangaben → konkrete Berichtszeiträume (+ berichtsfilter, Runde 16)
-    glossar    – Abkürzungen/Synonyme → Fachbegriffe (Suchanfrage) + Definitionen (Prompt) – abgeschaltet
-    vergleich  – mehrere Zeiträume bzw. Prognoseverlauf → je Zeitraum eine eigene Suche
-    auflistung – Aufzählungsfragen über Dokumente → Metadatenfilter (Runde 18)
-  LLM-Tools (das Modell entscheidet per Function Calling, ob es sie aufruft)
-    rechner    – exakte Arithmetik (Differenzen, Anteile, Wachstumsraten) – abgeschaltet
-    rueckfrage – gezielte Rückfrage bei nicht auflösbarer Mehrdeutigkeit
-
-Jeder Aufruf wird als dict {"tool", "eingabe", "ergebnis"} protokolliert (answers.jsonl → tool_calls).
+Vor der Suche (regelbasiert, ohne LLM-Aufruf):
+  periode    – relative und unscharfe Zeitangaben → konkrete Berichtszeiträume und Metadatenfilter
+  vergleich  – mehrere Zeiträume oder Prognoseverlauf → je Zeitraum eine eigene Suche
+  auflistung – Aufzählungsfragen über Dokumente → Metadatenfilter
+Bei der Antwort (das Modell entscheidet per Function Calling):
+  rueckfrage – gezielte Rückfrage bei nicht auflösbarer Mehrdeutigkeit
 """
-from __future__ import annotations
-
-import ast
 import json
-import operator
 import re
 from datetime import date
 
@@ -115,79 +106,7 @@ def periode(query: str, today: date) -> dict | None:
     return {"zeitraeume": periods, "hinweise": list(dict.fromkeys(notes))}
 
 
-# ---------------------------------------------------------------- glossar
-# Allgemeine Kennzahlen- und Jargonbegriffe aus dem VW-Reporting (nicht fragespezifisch).
-# muster: Regex auf die kleingeschriebene Frage · suche: Fachbegriffe für die Suchanfrage · definition: für den Prompt
-GLOSSAR = [
-    {"muster": r"\bncf\b|netto[- ]?cash[- ]?flow|free cash ?flow|\bfcf\b",
-     "suche": "Netto-Cashflow Konzernbereich Automobile",
-     "definition": "NCF = Netto-Cashflow (Konzernbereich Automobile): Cashflow aus laufender Geschäftstätigkeit "
-                   "abzüglich Investitionstätigkeit des laufenden Geschäfts."},
-    {"muster": r"\boe\b|operatives? ergebnis|\bebit\b|operating profit|operating result",
-     "suche": "Operatives Ergebnis",
-     "definition": "OE = Operatives Ergebnis (bei VW die zentrale Ergebnisgröße vor Finanzergebnis und Steuern)."},
-    {"muster": r"\bmarge\b|umsatzrendite|\bmargin\b|\bros\b",
-     "suche": "operative Umsatzrendite Operatives Ergebnis Umsatzerlöse",
-     "definition": "„Marge“ meint im VW-Reporting die operative Umsatzrendite = Operatives Ergebnis ÷ Umsatzerlöse "
-                   "(Konzern, sofern nicht anders genannt)."},
-    {"muster": r"nachsteuer|nach steuern|jahresüberschuss|net income|gewinn nach",
-     "suche": "Ergebnis nach Steuern",
-     "definition": "Nachsteuerergebnis = Ergebnis nach Steuern (Konzern-Gewinn- und Verlustrechnung)."},
-    {"muster": r"headcount|mitarbeitende|mitarbeiter|beschäftigte|belegschaft|\bftes?\b",
-     "suche": "Belegschaft Beschäftigte Mitarbeiter Konzern",
-     "definition": "Headcount = Belegschaft/Beschäftigte des Konzerns (Stichtagswert; Angabe mit/ohne "
-                   "nicht konsolidierte Gesellschaften bzw. Auszubildende kann abweichen – Abgrenzung nennen)."},
-    {"muster": r"verkauft|absatz|auslieferung|deliveries|zulassung",
-     "suche": "Auslieferungen an Kunden Absatz Fahrzeugabsatz",
-     "definition": "Achtung Mehrdeutigkeit: Auslieferungen an Kunden ≠ Absatz (Fahrzeugverkäufe des Konzerns, inkl. "
-                   "Lieferungen an Händler) ≠ Produktion. Bei „verkauft“ die verwendete Größe ausdrücklich benennen."},
-    {"muster": r"vorzüge|vorzugs|stämme|stammaktie|dividende",
-     "suche": "Dividende je Vorzugsaktie Stammaktie Dividendenvorschlag",
-     "definition": "Dividende: Vorschlag/Beschluss für ein Geschäftsjahr wird im Folgejahr ausgezahlt; "
-                   "Vorzugs- und Stammaktien haben unterschiedliche Dividenden – Gattung und Geschäftsjahr nennen."},
-    {"muster": r"liquidität|\bcash\b|flüssige mittel",
-     "suche": "Nettoliquidität Konzernbereich Automobile",
-     "definition": "Nettoliquidität (Konzernbereich Automobile) = Brutto-Liquidität (Zahlungsmittel, Wertpapiere, "
-                   "Darlehensforderungen, Termingeldanlagen) abzüglich Finanzschulden des Konzernbereichs Automobile."},
-    {"muster": r"umsatz(?!rendite)|revenue|erlöse",
-     "suche": "Umsatzerlöse",
-     "definition": "Umsatz = Umsatzerlöse."},
-    {"muster": r"sondereffekt|sondereinfl|einmaleffekt|einmalaufwend",
-     "suche": "Sondereinflüsse",
-     "definition": "Sondereffekte = im VW-Reporting „Sondereinflüsse“ (z. B. Restrukturierung, Rechtsrisiken)."},
-    {"muster": r"\bbev\b|e-mob|elektro|e-auto|\bev\b|vollelektr",
-     "suche": "batterieelektrische Fahrzeuge BEV Anteil Auslieferungen Auftragseingang",
-     "definition": "BEV = batterieelektrische Fahrzeuge; BEV-Quote = Anteil BEV an den Auslieferungen."},
-    {"muster": r"prognose|ausblick|guidance|gewinnwarnung|erwart",
-     "suche": "Prognose Ausblick erwartet Volkswagen Konzern",
-     "definition": "Prognose = Ausblick im Geschäftsbericht; unterjährige Anpassungen erfolgen per Ad-hoc-Mitteilung "
-                   "oder im Zwischenbericht („Prognose aktualisiert“)."},
-    {"muster": r"\bad-?hoc",
-     "suche": "Ad-hoc-Mitteilung",
-     "definition": "Ad-hoc = Ad-hoc-Mitteilung nach Art. 17 MAR (kursrelevante Insiderinformation, oft vorläufige Eckdaten)."},
-    {"muster": r"\bipo\b|börsengang",
-     "suche": "Börsengang IPO Platzierung",
-     "definition": "IPO = Börsengang."},
-    {"muster": r"zöll|zoll|tariff",
-     "suche": "Zölle US-Importzölle Belastung Operatives Ergebnis",
-     "definition": "Zölle = (US-)Importzölle; Belastungen werden im Operativen Ergebnis berichtet."},
-    {"muster": r"\bgj\b", "suche": "Geschäftsjahr", "definition": "GJ = Geschäftsjahr."},
-    {"muster": r"capex|sachinvest", "suche": "Sachinvestitionen Investitionsquote",
-     "definition": "Capex = Sachinvestitionen (Konzernbereich Automobile)."},
-]
-
-
-def glossar(query: str) -> dict | None:
-    q = query.lower()
-    hits = [e for e in GLOSSAR if re.search(e["muster"], q)]
-    if not hits:
-        return None
-    return {"begriffe": [e["definition"].split(" = ")[0].split(":")[0] for e in hits],
-            "suchzusatz": " ".join(dict.fromkeys(e["suche"] for e in hits)),
-            "definitionen": [e["definition"] for e in hits]}
-
-
-# ---------------------------------------------------------------- Dokumenttypen und Metadatenfilter (berichtsfilter, vergleich, auflistung)
+# ---------------------------------------------------------------- Dokumenttypen und Metadatenfilter
 
 DOKTYPEN = {"Ad-hoc-Mitteilung": r"ad-?hoc", "Zwischenbericht": r"zwischenbericht|quartalsbericht|halbjahresbericht",
             "Geschäftsbericht": r"geschäftsbericht|\bgb\b", "Pressemitteilung": r"pressemitteilung|\bpm\b"}
@@ -199,8 +118,8 @@ def _f(year: int | None = None, doc_type: str | None = None) -> dict | None:
     return None if not conds else conds[0] if len(conds) == 1 else {"$and": conds}
 
 
-def berichtsfilter(per: dict | None, query: str = "") -> list[dict]:
-    """Metadatenfilter für die Berichte, in denen die erkannten Zeiträume stehen (Runde 16).
+def berichtsfilter(per: dict | None, query: str) -> list[dict]:
+    """Metadatenfilter für die Berichte, in denen die erkannten Zeiträume stehen.
 
     GJ → Geschäftsbericht des Jahres · Q1/H1/9M → Zwischenberichte des Jahres · Q4 → beides (Q4 = GJ − 9M) ·
     Monat → alle Dokumente des Jahres. Nennt die Frage selbst einen Dokumenttyp („Ad-hoc“, „Zwischenbericht“ …),
@@ -216,7 +135,7 @@ def berichtsfilter(per: dict | None, query: str = "") -> list[dict]:
     return list({json.dumps(w, sort_keys=True): w for w in out}.values())
 
 
-# ---------------------------------------------------------------- vergleich (Runde 5)
+# ---------------------------------------------------------------- vergleich
 
 PROGNOSE = re.compile(r"prognose|ausblick|guidance|gewinnwarnung|gesenkt|angehoben|planung|ursprungsprognose")
 
@@ -263,7 +182,8 @@ def vergleich(query: str, per: dict | None) -> dict | None:
     return {"modus": modus, "teilsuchen": subs}
 
 
-# ---------------------------------------------------------------- auflistung (Runde 18)
+# ---------------------------------------------------------------- auflistung
+
 _AUFLISTUNG = r"\b(alle|sämtliche|jede[nrs]?)\b|auflist|aufzähl|\bliste\b|welche .{0,40}gab es|wie viele .{0,20}(mitteilungen|berichte|ad-?hocs)"
 
 
@@ -282,61 +202,16 @@ def auflistung(query: str, per: dict | None) -> dict | None:
     return {"doc_type": types[0], "jahre": years, "filter": filt}
 
 
-# ---------------------------------------------------------------- rechner (LLM-Tool)
+# ---------------------------------------------------------------- rueckfrage
 
-_OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
-        ast.Pow: operator.pow, ast.USub: operator.neg, ast.UAdd: operator.pos}
-
-
-def _eval(node):
-    if isinstance(node, ast.Expression):
-        return _eval(node.body)
-    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
-        return node.value
-    if isinstance(node, ast.BinOp) and type(node.op) in _OPS:
-        a, b = _eval(node.left), _eval(node.right)
-        if isinstance(node.op, ast.Pow) and abs(b) > 10:
-            raise ValueError("Exponent zu groß")
-        return _OPS[type(node.op)](a, b)
-    if isinstance(node, ast.UnaryOp) and type(node.op) in _OPS:
-        return _OPS[type(node.op)](_eval(node.operand))
-    raise ValueError("nur Zahlen und + - * / ** ( ) erlaubt")
-
-
-def rechner(ausdruck: str) -> str:
-    """Wertet einen arithmetischen Ausdruck sicher aus (Dezimalkomma erlaubt)."""
-    expr = str(ausdruck).replace("−", "-").replace("×", "*").replace("÷", "/").replace("^", "**")
-    expr = re.sub(r"(?<![\d.,])([1-9]\d{0,2}(?:\.\d{3})+)(?!\d)", lambda m: m[1].replace(".", ""), expr)  # 1.234 → 1234, 0.125 bleibt
-    expr = re.sub(r"(?<=\d),(?=\d)", ".", expr)               # Dezimalkomma
-    expr = expr.replace("%", "/100")
-    try:
-        val = _eval(ast.parse(expr, mode="eval"))
-    except Exception as e:                                    # Fehler zurück ans Modell, nicht abbrechen
-        return f"Fehler: {e}"
-    return (f"{val:.4f}".rstrip("0").rstrip(".") if abs(val) >= 1 else f"{val:.6g}").replace(".", ",")
-
-
-LLM_TOOLS = {
-    "rechner": {
-        "type": "function",
-        "function": {
-            "name": "rechner",
-            "description": "Berechnet einen arithmetischen Ausdruck exakt, z. B. Differenzen, prozentuale "
-                           "Veränderungen, Anteile, Durchschnitte oder Wachstumsraten. Nutze das Tool für JEDE "
-                           "Rechnung, statt im Kopf zu rechnen. Beispiel: (120,5-98,4)/98,4*100",
-            "parameters": {"type": "object",
-                           "properties": {"ausdruck": {"type": "string",
-                                                       "description": "Ausdruck mit Zahlen und + - * / ** ( )"}},
-                           "required": ["ausdruck"]}}},
-    "rueckfrage": {
-        "type": "function",
-        "function": {
-            "name": "rueckfrage",
-            "description": "Stellt dem Nutzer eine kurze Rückfrage. Nur verwenden, wenn die Frage ohne Klärung "
-                           "nicht sinnvoll beantwortbar ist (z. B. kein Zeitraum und mehrere gleich plausible "
-                           "Kennzahlen/Zeiträume). Wenn eine naheliegende Annahme möglich ist, stattdessen "
-                           "antworten und die Annahme nennen.",
-            "parameters": {"type": "object",
-                           "properties": {"frage": {"type": "string", "description": "die Rückfrage an den Nutzer"}},
-                           "required": ["frage"]}}},
-}
+RUECKFRAGE = {
+    "type": "function",
+    "function": {
+        "name": "rueckfrage",
+        "description": "Stellt dem Nutzer eine kurze Rückfrage. Nur verwenden, wenn die Frage ohne Klärung "
+                       "nicht sinnvoll beantwortbar ist (z. B. kein Zeitraum und mehrere gleich plausible "
+                       "Kennzahlen/Zeiträume). Wenn eine naheliegende Annahme möglich ist, stattdessen "
+                       "antworten und die Annahme nennen.",
+        "parameters": {"type": "object",
+                       "properties": {"frage": {"type": "string", "description": "die Rückfrage an den Nutzer"}},
+                       "required": ["frage"]}}}

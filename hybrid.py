@@ -1,4 +1,4 @@
-"""Stichwortsuche (BM25) und Zusammenführung mit der Vektorsuche (Runde 11).
+"""Stichwortsuche (BM25) und Zusammenführung mit der Vektorsuche.
 
 Die Vektorsuche findet sinngemäße Passagen, verwischt aber exakte Begriffe, Zahlen und Jahrgänge. BM25 bewertet
 wörtliche Treffer, seltene Wörter zählen mehr. Beide Ranglisten werden per Reciprocal Rank Fusion (RRF) gemischt:

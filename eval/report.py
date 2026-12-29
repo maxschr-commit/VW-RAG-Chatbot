@@ -24,33 +24,24 @@ METRICS = {
     "verhalten_ok": ("Verhalten erfüllt", "Anteil Fragen mit gefordertem Verhalten (Antwort/Ablehnung/Rückfrage/Prämisse). Judge, sonst Heuristik."),
     "total_s": ("Antwortzeit gesamt [s]", "Retrieval + Denkphase + Antwort, je Frage."),
     "retrieval_s": ("davon Retrieval [s]", "Embedding der Frage + Vektorsuche."),
-    "thinking_s": ("davon Denkphase [s]", "Zeit bis zum ersten Antwort-Token (qwen3 Thinking)."),
+    "thinking_s": ("davon Denkphase [s]", "Zeit bis zum ersten Antwort-Token (Denkmodus des Modells)."),
     "answer_s": ("davon Antwort [s]", "Zeit vom ersten bis zum letzten Antwort-Token."),
 }
-SUMMARY_COLS = ["context_precision", "context_recall", "semantic_similarity", "judge_korrektheit",
-                "judge_vollstaendigkeit", "judge_belegtreue", "judge_gesamt", "verhalten_ok", "total_s"]
 
 
-def _read_jsonl(p: Path) -> list[dict]:
-    return [json.loads(l) for l in p.read_text(encoding="utf-8").splitlines() if l.strip()] if p.exists() else []
+def read_jsonl(path: Path) -> list[dict]:
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
-def _dataset(run_dir: Path) -> dict:
-    snap = run_dir / "dataset_snapshot.json"
-    if snap.exists():
-        return json.loads(snap.read_text(encoding="utf-8"))
-    man = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
-    return json.loads(Path(man["dataset"]["pfad"]).read_text(encoding="utf-8"))
-
-
-def question_table(run_dir: Path, g: dict | None = None) -> pd.DataFrame:
+def question_table(run_dir: Path) -> pd.DataFrame:
     """Eine Zeile je Frage mit allen Metriken, Antwort und Judge-Begründungen."""
-    run_dir = Path(run_dir)
-    g = g or _dataset(run_dir)
-    items = {i["id"]: i for i in g["items"]}
-    answers = {a["id"]: a for a in _read_jsonl(run_dir / "answers.jsonl")}
+    dataset = json.loads((run_dir / "dataset_snapshot.json").read_text(encoding="utf-8"))
+    items = {i["id"]: i for i in dataset["items"]}
+    answers = {a["id"]: a for a in read_jsonl(run_dir / "answers.jsonl")}
     rows = []
-    for s in _read_jsonl(run_dir / "scores.jsonl"):
+    for s in read_jsonl(run_dir / "scores.jsonl"):
         it, a, j = items.get(s["id"], {}), answers.get(s["id"], {}), s.get("judge") or {}
         r = {"id": s["id"], "schwierigkeit": it.get("difficulty"), "thema": it.get("topic"),
              "pruefdimensionen": it.get("test_focus", []),
@@ -115,8 +106,7 @@ def aggregates(df: pd.DataFrame) -> dict[str, pd.DataFrame]:
 
 
 def summary_markdown(run_dir: Path) -> str:
-    """Kurzfassung für das Frontend."""
-    run_dir = Path(run_dir)
+    """Kurzfassung für Frontend und Kommandozeile."""
     man = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
     df = question_table(run_dir)
     p = man["pipeline"]
@@ -127,11 +117,13 @@ def summary_markdown(run_dir: Path) -> str:
     if df.empty:
         return head + "\n\n_Noch keine Bewertungen (Metriken fehlen – ggf. „Neu bewerten“)._"
     tot = df.mean(numeric_only=True)
+
     def f(c, pct=False, sec=False):
         v = tot.get(c)
         if v is None or pd.isna(v):
             return "–"
         return f"{v:.0%}" if pct else (f"{v:.1f} s" if sec else f"{v:.2f}")
+
     lines = ["| Metrik | Wert |", "|---|---|",
              f"| Context Precision | {f('context_precision')} |", f"| Context Recall | {f('context_recall')} |",
              f"| Context Recall (Fakten) | {f('context_fact_recall')} |",
@@ -146,7 +138,7 @@ def summary_markdown(run_dir: Path) -> str:
 
 def compare_runs(run_a: Path, run_b: Path, by: str = "Gesamt") -> pd.DataFrame:
     """Delta B − A je Metrik, gesamt oder je Prüfdimension/Schwierigkeit (Regression Testing)."""
-    aa, bb = aggregates(question_table(Path(run_a))), aggregates(question_table(Path(run_b)))
+    aa, bb = aggregates(question_table(run_a)), aggregates(question_table(run_b))
     if by not in aa or by not in bb:
         return pd.DataFrame()
     a, b = aa[by], bb[by]
@@ -174,27 +166,18 @@ def _flat(v):
     return ", ".join(map(str, v)) if isinstance(v, list) else v
 
 
-def write_csvs(run_dir: Path, df: pd.DataFrame | None = None, aggs: dict | None = None) -> list[Path]:
+def write_csvs(run_dir: Path, df: pd.DataFrame, aggs: dict) -> None:
     """Kennzahlen eines Laufs als CSV: gesamt, je Ebene und je Frage."""
-    run_dir = Path(run_dir)
-    df = question_table(run_dir) if df is None else df
-    aggs = aggregates(df) if aggs is None else aggs
-    out = []
-    for name, fname in CSV_FILES.items():
-        if name in aggs:
-            aggs[name].to_csv(run_dir / fname, **CSV_OPTS)
-            out.append(run_dir / fname)
+    for name, table in aggs.items():
+        table.to_csv(run_dir / CSV_FILES[name], **CSV_OPTS)
     if not df.empty:
-        q = df.map(_flat).rename(columns={k: v[0] for k, v in METRICS.items()})
-        q.to_csv(run_dir / "kennzahlen_fragen.csv", **CSV_OPTS)
-        out.append(run_dir / "kennzahlen_fragen.csv")
-    return out
+        df.map(_flat).rename(columns={k: v[0] for k, v in METRICS.items()}).to_csv(run_dir / "kennzahlen_fragen.csv", **CSV_OPTS)
 
 
-def write_runs_overview(runs_path: Path) -> Path | None:
-    """Eine Zeile je Lauf mit Konfiguration und Gesamt-Kennzahlen (Iterationsreihe) -> runs/kennzahlen_alle_laeufe.csv"""
+def write_runs_overview(runs_path: Path) -> None:
+    """Eine Zeile je Lauf mit Konfiguration und Gesamt-Kennzahlen -> runs/kennzahlen_alle_laeufe.csv"""
     rows = []
-    for d in sorted(p for p in Path(runs_path).iterdir() if (p / "manifest.json").exists()):
+    for d in sorted(p for p in runs_path.iterdir() if (p / "manifest.json").exists()):
         man = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
         df = question_table(d)
         if df.empty:
@@ -208,41 +191,35 @@ def write_runs_overview(runs_path: Path) -> Path | None:
         means = df.mean(numeric_only=True)
         row.update({METRICS[c][0]: (round(means[c], 3) if c in means and pd.notna(means[c]) else None) for c in METRICS})
         rows.append(row)
-    if not rows:
-        return None
-    out = Path(runs_path) / "kennzahlen_alle_laeufe.csv"
-    pd.DataFrame(rows).to_csv(out, **CSV_OPTS)
-    return out
+    if rows:
+        pd.DataFrame(rows).to_csv(runs_path / "kennzahlen_alle_laeufe.csv", **CSV_OPTS)
 
 
 # ---------- Excel ----------
 
-def write_report(run_dir: Path, g: dict | None = None) -> Path:
-    run_dir = Path(run_dir)
+def write_report(run_dir: Path) -> None:
+    """Schreibt report.xlsx und alle CSV-Dateien eines Laufs."""
     man = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
-    df = question_table(run_dir, g)
+    df = question_table(run_dir)
     aggs = aggregates(df)
-    out = run_dir / "report.xlsx"
 
-    flat = _flat
     cfg_rows = [("Lauf", man["run_id"]), ("Status", man["status"]), ("Gestartet", man["gestartet"]),
                 ("Notiz", man.get("notiz", ""))]
     cfg_rows += [(f"Dataset: {k}", v) for k, v in man["dataset"].items()]
-    cfg_rows += [(f"Pipeline: {k}", flat(v)) for k, v in man["pipeline"].items()]
+    cfg_rows += [(f"Pipeline: {k}", _flat(v)) for k, v in man["pipeline"].items()]
     cfg_rows += [(f"Evaluation: {k}", v) for k, v in man["evaluation"].items()]
     metric_rows = [(v[0], v[1]) for v in METRICS.values()]
 
-    with pd.ExcelWriter(out, engine="openpyxl") as xw:
+    with pd.ExcelWriter(run_dir / "report.xlsx", engine="openpyxl") as xw:
         pd.DataFrame(cfg_rows, columns=["Parameter", "Wert"]).to_excel(xw, sheet_name="Konfiguration", index=False)
         for name, t in aggs.items():
             t.to_excel(xw, sheet_name=name, index=False)
         if not df.empty:
-            df.map(flat).rename(columns={k: v[0] for k, v in METRICS.items()}).to_excel(xw, sheet_name="Fragen", index=False)
+            df.map(_flat).rename(columns={k: v[0] for k, v in METRICS.items()}).to_excel(xw, sheet_name="Fragen", index=False)
         pd.DataFrame(metric_rows, columns=["Metrik", "Definition"]).to_excel(xw, sheet_name="Metriken", index=False)
         _format(xw.book)
     write_csvs(run_dir, df, aggs)
     write_runs_overview(run_dir.parent)
-    return out
 
 
 def _format(wb) -> None:

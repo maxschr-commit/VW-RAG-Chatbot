@@ -1,15 +1,17 @@
-langchain-text-splitters
-pypdf
-cryptography          # nötig für die AES-verschlüsselten VW-PDFs
-fonttools             # korrekte Zeichen bei den VW-Hausschriften (CFF-Fonts)
-chromadb
-spacy
-gradio
-ollama
-python-dotenv         # liest CEREBRAS_API_KEY aus .env
-rank_bm25             # Stichwortsuche für die Hybrid-Suche (hybrid.py)
-transformers          # Reranker (rerank.py)
-torch                 # Reranker; für die GPU: pip install torch --index-url https://download.pytorch.org/whl/cu126
-pandas                # Evaluation: Aggregation
-openpyxl              # Evaluation: Excel-Report
-# spaCy-Modell separat:  python -m spacy download de_core_news_sm
+# getestet mit Python 3.13 unter Windows 11
+chromadb==1.5.9
+cryptography==51.0.1            # AES-verschlüsselte VW-PDFs
+fonttools==4.69.1               # korrekte Zeichen bei den VW-Hausschriften (CFF-Fonts)
+gradio==6.33.0
+langchain-core==1.9.2
+langchain-text-splitters==1.2.0
+numpy==2.5.5
+ollama==0.6.5
+openpyxl==3.1.5                 # Excel-Report
+pandas==3.1.2
+pypdf==7.3.1
+python-dotenv==1.2.4            # liest CEREBRAS_API_KEY aus .env
+rank_bm25==0.2.2                # Stichwortsuche (hybrid.py)
+spacy==3.8.18
+torch==2.14.1                   # Reranker (rerank.py); GPU-Variante siehe README
+transformers==5.27.1            # Reranker (rerank.py)

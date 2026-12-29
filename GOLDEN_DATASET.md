@@ -93,7 +93,7 @@ Jede Frage prüft eine oder mehrere Dimensionen. Jede Dimension ist der Pipeline
 
 ## Erwartete Tools (agentische Iteration)
 
-13 von 30 Fragen sind direkt per Retrieval beantwortbar. Die Tools sind in der Pipeline noch nicht umgesetzt, die Felder dienen der späteren Auswertung der Tool-Wahl.
+13 von 30 Fragen sind direkt per Retrieval beantwortbar. In der Pipeline umgesetzt sind `vergleich`, `periode` und `rueckfrage`. `rechner` und `glossar` wurden getestet und brachten keinen messbaren Gewinn.
 
 | Tool | Zweck | erforderlich | optional |
 |---|---|---|---|

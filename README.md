@@ -2,228 +2,150 @@
 
 Ein agentischer RAG-Chatbot beantwortet Fragen zu den Finanzberichten der Volkswagen AG aus den Jahren 2021 bis 2026.
 Die Quellen sind Geschäftsberichte, Zwischenberichte, Ad-hoc-Mitteilungen und Ergebnis-Pressemitteilungen.
-Ausgangspunkt war das Vorlesungs-Notebook `RAG_Example_Full_Process.ipynb`. Die Pipeline daraus wurde in 22 Runden
-gegen ein Golden Dataset mit 30 Fragen verbessert und jede Runde gemessen. Das Protokoll steht in [ITERATIONEN.md](ITERATIONEN.md).
+Die Pipeline wurde in 22 Runden gegen ein Golden Dataset mit 30 Fragen verbessert und gemessen.
+Alle Läufe liegen unter `runs/`, die Übersicht steht in [`runs/kennzahlen_alle_laeufe.csv`](runs/kennzahlen_alle_laeufe.csv).
 
-## Pipeline im Endstand
+## Pipeline
 
 ```
 Frage (+ Chatverlauf)
   → Tools vor der Suche:  periode (Zeitbezug → Berichtszeitraum + Metadatenfilter)
                           vergleich (eine Teilsuche je Zeitraum)  ·  auflistung (Dokumente per Metadaten)
-  → Hybrid-Suche:         bge-m3-Vektoren + BM25, per RRF fusioniert (Pool 50)
+  → Hybrid-Suche:         bge-m3-Vektoren + BM25, per RRF fusioniert (je 50 Kandidaten)
   → Reranker:             bge-reranker-v2-m3 → Top 10 Chunks
   → Antwortmodell:        gpt-oss-120b über Cerebras  (alternativ lokal qwen3:4b über Ollama)
-                          mit LLM-Tool rueckfrage bei nicht auflösbarer Mehrdeutigkeit
+                          mit Tool rueckfrage bei nicht auflösbarer Mehrdeutigkeit
   → Antwort mit nummerierten Quellenangaben [n]
 ```
 
-- **Chunking:** Fixed-Size mit 1000 Zeichen und 250 Zeichen Überlappung.
-  Vor jedem Chunk steht eine Kopfzeile mit Herkunft: Bericht, Zeitraum, Seite und Abschnitt.
-  Die Collection heißt `vw_fixed_1000_250_bge-m3_hdr`.
-- **Ergebnis gegenüber der Baseline (Runde 1):**
-  - Judge-Gesamtnote: 1,73 → 2,73 (Skala 1–4, Mittel aus 3 Läufen)
-  - Korrektheit: 1,37 → 2,67
-  - Verhaltens-Check: 20 % → 77 %
-  - Antwortzeit: 63 s → 15 s
+**Chunking:** Fixed-Size mit 1000 Zeichen und 250 Zeichen Überlappung. Vor jedem Chunk steht eine Kopfzeile mit Herkunft
+(Bericht, Zeitraum, Seite, Abschnitt).
+
+**Ergebnis gegenüber der Baseline:**
+
+| Kennzahl | Baseline (Runde 1) | Endstand (Mittel aus 3 Läufen) |
+|---|---|---|
+| Judge-Gesamtnote (1–4) | 1,73 | 2,73 |
+| Korrektheit (1–4) | 1,37 | 2,67 |
+| Gefordertes Verhalten erfüllt | 20 % | 77 % |
+| Ø Antwortzeit | 63 s | 15 s |
+
+Getestet, aber ohne messbaren Gewinn und deshalb nicht enthalten: Glossar- und Rechner-Tool, Contextual Retrieval und
+Umformulierung der Suchanfrage.
 
 ## Dateien
 
 | Datei | Aufgabe |
 |---|---|
-| `config.py` | Zentrale Einstellungen: Pfade, Chunking, Antwortmodell (lokal oder API), Tools, Retrieval |
-| `ingest.py` | PDFs laden und chunken (spaCy, Fixed oder Recursive), optional mit Kopfzeilen, dann in ChromaDB speichern |
-| `embeddings.py` | Embedding-Funktionen `minilm` und `bge-m3` |
-| `hybrid.py` / `rerank.py` | BM25-Stichwortsuche mit RRF-Fusion / Reranker |
-| `tools.py` | Tools des Agenten: periode, vergleich, auflistung, rueckfrage (außerdem glossar und rechner, beide abgeschaltet) |
-| `rag.py` | Retrieval, Prompt mit nummerierten Quellen, Tool-Schleife und Generierung über Ollama oder Cerebras |
 | `app.py` | Gradio-Frontend mit Chat, Quellenanzeige und Benchmark-Tab |
-| `eval/`, `benchmark_ui.py`, `run_benchmark.py` | Evaluation gegen das Golden Dataset (`python -m eval.fill_judge runs/<lauf>` holt einzelne fehlende Judge-Bewertungen nach) |
-| `contextual.py`, `data/kontexte.jsonl` | Contextual Retrieval: in Runde 19 getestet, nicht im Endstand, bleibt als Option (`CHUNK_CONTEXT`) |
-| `compare_retrieval.py` | Schneller Retrieval-Vergleich zwischen Collections (frühe Vortests) |
-| `golden_dataset.json`, `GOLDEN_DATASET.md` | Testfragen mit Musterlösungen und Belegstellen |
-| `ITERATIONEN.md`, `runs/` | Iterationsprotokoll und alle Benchmark-Läufe |
-| `References/` | Wissenskorpus, siehe `References/QUELLEN.md`. Die PDFs sind nicht versioniert. |
+| `rag.py` | Pipeline: Retrieval, Prompt mit nummerierten Quellen, Generierung über Cerebras oder Ollama |
+| `tools.py` | Tools des Agenten: periode, vergleich, auflistung, rueckfrage |
+| `hybrid.py`, `rerank.py`, `embeddings.py` | BM25-Suche mit RRF-Fusion, Reranker, Embedding-Funktionen |
+| `ingest.py` | PDFs laden, chunken und in ChromaDB speichern |
+| `config.py` | Zentrale Einstellungen |
+| `benchmark_ui.py`, `run_benchmark.py`, `eval/` | Evaluation im Frontend oder über die Kommandozeile |
+| `golden_dataset.json`, `GOLDEN_DATASET.md` | Testfragen mit Musterlösungen und Belegstellen, Markdown als Lesefassung |
+| `runs/` | Alle Benchmark-Läufe mit Kennzahlen als CSV |
+| `References/QUELLEN.md` | Quellenverzeichnis der 67 PDFs. Die PDFs selbst sind nicht versioniert. |
 
-## Einrichtung (Windows, einmalig)
+## Einrichtung
+
+Voraussetzungen: Windows, Python 3.13 (mindestens 3.12) und [Ollama](https://ollama.com).
 
 ```powershell
 py -m venv .venv
+.\.venv\Scripts\python -m pip install torch==2.14.1 --index-url https://download.pytorch.org/whl/cu126   # nur mit NVIDIA-GPU
 .\.venv\Scripts\python -m pip install -r requirements.txt
-.\.venv\Scripts\python -m spacy download de_core_news_sm
-ollama pull bge-m3                    # Embeddings, in beiden Modi nötig
-ollama pull paraphrase-multilingual   # nur für die Metrik Semantic Similarity
+ollama pull bge-m3
 ```
 
-**Für den Reranker auf der GPU:** PyTorch mit CUDA installieren, zum Beispiel mit
-`pip install torch --index-url https://download.pytorch.org/whl/cu126`. Ohne GPU läuft der Reranker auf der CPU, nur langsamer.
+Die zweite Zeile installiert PyTorch mit CUDA für den Reranker. Ohne GPU weglassen, der Reranker läuft dann langsamer auf der CPU.
 
-**Vektordatenbank aufbauen:** Die PDFs liegen dafür unter `References/`.
-Der Aufbau dauert rund 15 Minuten.
+**API-Key:** Auf [cloud.cerebras.ai](https://cloud.cerebras.ai) einen Key erzeugen und im Projektordner eine Datei `.env` anlegen:
+
+```
+CEREBRAS_API_KEY=<dein-key>
+```
+
+**Vektordatenbank aufbauen:** Die PDFs laut `References/QUELLEN.md` in die vier Unterordner von `References/` legen, dann einmalig
+(rund 15 Minuten):
 
 ```powershell
-.\.venv\Scripts\python ingest.py --strategy fixed --headers
+.\.venv\Scripts\python ingest.py
 ```
-
-Danach das Antwortmodell einrichten, siehe nächster Abschnitt.
-
-## Antwortmodell: API oder lokal
-
-Für das Antwortmodell gibt es zwei Varianten. Umgeschaltet wird mit **einer Zeile in `config.py`**:
-
-```python
-LLM_PROVIDER = "cerebras"   # "cerebras" = API (Standard)  |  "ollama" = lokal
-```
-
-Alles andere bleibt in beiden Varianten gleich: Retrieval, Tools, Prompt und Quellenangaben.
-Embeddings und Reranker laufen immer lokal. Ollama muss deshalb in beiden Fällen laufen.
-
-| | **API: Cerebras (Standard)** | **Lokal: Ollama** |
-|---|---|---|
-| Modell | `gpt-oss-120b` (`CEREBRAS_MODEL`) | `qwen3:4b` (`LLM_MODEL`) |
-| Ø Antwortzeit im Benchmark | 15 s | 104 s |
-| Judge gesamt / Korrektheit | 2,73 / 2,67 (Mittel aus 3 Läufen) | 2,59 / 2,57 (Runde 18) |
-| Kosten | ca. 0,002 $ je Frage, 0,06 $ je Benchmark-Lauf (0,35 $ / 0,75 $ je 1 Mio. Input/Output-Tokens) | keine |
-| Voraussetzung | API-Key in `.env` | GPU mit mind. 6 GB VRAM empfohlen |
-| Daten | Fragen und gefundene Textstellen gehen an Cerebras | bleiben auf dem Rechner |
-
-**API einrichten (Cerebras):**
-1. Ein Konto auf [cloud.cerebras.ai](https://cloud.cerebras.ai) anlegen und dort einen API-Key erzeugen.
-2. Im Projektordner eine Datei `.env` mit dieser Zeile anlegen:
-
-   ```
-   CEREBRAS_API_KEY=<dein-key>
-   ```
-
-   `.env` steht in `.gitignore` und wird nie committet.
-3. Weitere Einstellungen stehen in `config.py`:
-   - `CEREBRAS_REASONING` steuert die Denktiefe: `low`, `medium` (Standard) oder `high`.
-   - `CEREBRAS_TEMPERATURE` und `CEREBRAS_TOP_P` stehen auf den von OpenAI empfohlenen Werten 1,0 / 1,0.
-
-Bei Ratenlimits (HTTP 429) oder Serverfehlern wiederholt `rag.py` die Anfrage automatisch.
-
-**Lokal einrichten (Ollama):**
-1. Das Modell laden:
-
-   ```powershell
-   ollama pull qwen3:4b
-   ```
-
-2. In `config.py` die Zeile `LLM_PROVIDER = "ollama"` setzen.
-
-`qwen3:4b` ist die Thinking-Variante, deren Denkmodus sich nicht abschalten lässt. Der Denkprozess wird getrennt empfangen
-und nicht angezeigt. Weitere Einstellungen:
-- Das Kontextfenster ist auf 16k Tokens gesetzt (`NUM_CTX`).
-- Das Sampling nutzt die Qwen-Empfehlung: `TEMPERATURE` 0,6, `TOP_P` 0,95, `TOP_K` 20.
-
-Bei 6 GB VRAM tauscht Ollama Antwortmodell und `bge-m3` je Frage. Diese Ladezeit steckt in der Antwortzeit.
-
-Welches Modell gerade aktiv ist, zeigt der Titel des Frontends, zum Beispiel `cerebras/gpt-oss-120b` oder `qwen3:4b`.
-Im Benchmark steht es außerdem im `manifest.json` jedes Laufs.
 
 ## Nutzung
 
 ```powershell
-# Ollama muss laufen (Embeddings, ggf. lokales LLM)
 .\.venv\Scripts\python app.py        # → http://localhost:7860
 ```
 
-Das Frontend hat zwei Tabs:
-- **Chat:** Chunking-Strategie, Embedding und k lassen sich umschalten. Voreingestellt ist der Endstand: Fixed, bge-m3, k = 10.
-  Fehlt eine Collection, zeigt die App den passenden `ingest`-Befehl.
-  Der Chat merkt sich den Verlauf, sodass Folgefragen wie „und im Vorjahr?“ funktionieren.
+Ollama muss laufen, weil die Embeddings immer lokal berechnet werden.
+
+- **Chat:** Fragen stellen, auch Folgefragen wie „und im Vorjahr?“. Rechts stehen die Quellen der letzten Antwort.
+  Chunking, Embedding und k lassen sich umschalten, voreingestellt ist der Endstand.
 - **Benchmark (Admin):** Automatisierte Auswertung, siehe unten.
 
-### Schalter in `config.py`
+## Antwortmodell: API oder lokal
 
-| Einstellung | Endstand | Bedeutung |
+Umgeschaltet wird mit `LLM_PROVIDER` in `config.py`. Retrieval, Tools und Prompt bleiben gleich.
+
+| | `"cerebras"` (Standard) | `"ollama"` |
 |---|---|---|
-| `FEATURES["periode"]` | an | Löst Zeitangaben wie „letztes Quartal“ oder „H1 23“ in Berichtszeiträume auf (`PERIODE_FILTER`: zusätzlich als Metadatenfilter) |
-| `FEATURES["vergleich"]` | an | Führt bei Vergleichen und Prognoseverläufen je Zeitraum eine eigene Suche aus |
-| `FEATURES["auflistung"]` | an | Beantwortet Aufzählungsfragen über Dokumente („welche Ad-hoc-Mitteilungen …“) über Metadaten |
-| `FEATURES["rueckfrage"]` | an | Das Modell darf bei echter Mehrdeutigkeit gezielt nachfragen |
-| `FEATURES["chatverlauf"]` | an | Gibt den Verlauf an das Modell und die Folgefrage an die Suche |
-| `FEATURES["glossar"]`, `["rechner"]`, `["reprompter"]` | aus | Getestet, ohne messbaren Gewinn; bleiben als Option (siehe ITERATIONEN.md) |
-| `HYBRID`, `RERANK`, `N_RESULTS` | an, an, 10 | Hybrid-Suche, Reranker, Anzahl Chunks im Kontext |
-| `CHUNK_HEADERS` / `CHUNK_CONTEXT` | an / aus | Kopfzeilen vor den Chunks / Contextual Retrieval |
+| Modell | `gpt-oss-120b` | `qwen3:4b` (vorher `ollama pull qwen3:4b`) |
+| Ø Antwortzeit im Benchmark | 15 s | 104 s |
+| Judge gesamt / Korrektheit | 2,73 / 2,67 | 2,59 / 2,57 |
+| Kosten | ca. 0,002 $ je Frage | keine |
+| Daten | Fragen und gefundene Textstellen gehen an Cerebras | bleiben auf dem Rechner |
 
-## Hinweise
+## Weitere Einstellungen in `config.py`
 
-- **PDFs:** Die VW-Berichte sind AES-verschlüsselt. Das Paket `cryptography` ist deshalb Pflicht.
-  Einzelne Seiten, an denen pypdf scheitert, werden beim Ingest übersprungen und im Log aufgeführt.
-- **Weitere Collections:** `ingest.py` erzeugt weitere Collections für Vergleiche:
-  - Chunking-Strategien: `--strategy spacy recursive`
-  - Notebook-Embedding: `--embedding minilm`
-  - Nur das Embedding wechseln: `--reuse-chunks` übernimmt vorhandene Chunks.
-  - Mit Kontextsätzen: `--context data/kontexte.jsonl`
+| Einstellung | Bedeutung |
+|---|---|
+| `FEATURES` | Schaltet Chatverlauf und die vier Tools einzeln an oder aus, z. B. für Vergleichsläufe im Benchmark |
+| `HYBRID`, `RERANK`, `N_RESULTS` | Hybrid-Suche, Reranker, Anzahl Chunks im Kontext |
+| `CHUNK_HEADERS` | Kopfzeilen vor den Chunks (eigene Collection, danach `ingest.py` ausführen) |
 
-  Ohne `--headers` entstehen Collections ohne Kopfzeilen. Welche gerade genutzt wird, legt `CHUNK_HEADERS` fest.
-- **Retrieval-Embedding:** Es steht in den Collection-Metadaten. `rag.py` wählt beim Abfragen automatisch das passende.
+Weitere Collections für Vergleiche entstehen mit `python ingest.py --strategy spacy recursive` oder `--embedding minilm`.
+Die Strategie `spacy` braucht zusätzlich `python -m spacy download de_core_news_sm`.
 
 ## Golden Dataset
 
-- `golden_dataset.json` enthält 30 Fragen aus Controller-Sicht: 15 einfache, 9 mittlere und 6 komplexe.
-  - Zu jeder Frage gehören eine Musterlösung und Pflichtinhalte (`key_facts`).
-  - Die Belegstellen nennen Datei, PDF-Seite, gedruckte Seite, Abschnitt und ein wörtliches Zitat.
-  - Alle vier Quellentypen kommen vor.
-- Die Fragen sind realistisch formuliert: mit Abkürzungen, Tippfehlern, fehlendem Kontext und bewusst mehrdeutigen Fällen.
-  `question_formal` enthält jeweils die saubere Fassung.
-- `GOLDEN_DATASET.md` ist die Lesefassung. Sie wird mit `python golden_to_md.py` erzeugt und muss nach Änderungen am JSON neu erzeugt werden.
-- Prüfdimensionen (`test_focus`): Jede Frage deckt Dimensionen ab, etwa Tabellenwert, Zeitbezug, Multi-Hop, Berechnung,
-  nicht beantwortbar, falsche Prämisse oder Folgefrage. Jede Dimension gehört zu einer Komponente der Pipeline.
-- Tools: `expected_tools` und `optional_tools` geben an, welche Tools eine Frage erfordert.
+- 30 Fragen aus Controller-Sicht: 15 einfache, 9 mittlere und 6 komplexe, realistisch formuliert mit Abkürzungen, Tippfehlern
+  und bewusst mehrdeutigen Fällen.
+- Zu jeder Frage gehören eine Musterlösung, Pflichtinhalte (`key_facts`) und Belegstellen mit Datei, Seite und wörtlichem Zitat.
+- `test_focus` ordnet jede Frage Prüfdimensionen zu, etwa Tabellenwert, Zeitbezug, Multi-Hop oder falsche Prämisse.
+  So zeigt die Auswertung, wo die Pipeline schwächelt.
 
-## Evaluation (Tab „Benchmark (Admin)“)
+## Evaluation
 
-**Ablauf im Tab:**
-1. Dataset laden (Standard oder eigenes JSON).
-2. Fragen auswählen. Ohne Auswahl laufen alle.
-3. Chunking, Embedding, k und eine Notiz zur Iteration setzen.
-4. **Benchmark starten.**
+Zusätzlich nötig: `ollama pull paraphrase-multilingual` und für den Judge die [Claude Code CLI](https://claude.com/claude-code)
+mit Anmeldung. Ohne Judge laufen alle anderen Metriken trotzdem.
 
-Die Ergebnisse erscheinen unter „Ergebnisse“. Sie lassen sich als Excel-Report mit Rohdaten herunterladen.
-„Läufe vergleichen“ zeigt die Unterschiede zwischen zwei Iterationen, gesamt oder aufgeschlüsselt
-nach Schwierigkeit, Prüfdimension, Quellentyp oder erwartetem Tool.
+**Im Tab „Benchmark (Admin)“:** Dataset laden, Fragen auswählen (leer = alle), Konfiguration setzen, **Benchmark starten**.
+Unter „Ergebnisse“ lässt sich jeder Lauf ansehen und herunterladen, „Läufe vergleichen“ zeigt die Unterschiede zweier Läufe.
+
+**Über die Kommandozeile:**
+
+```powershell
+.\.venv\Scripts\python run_benchmark.py --note "Notiz zum Lauf"
+.\.venv\Scripts\python run_benchmark.py --ids E01 E02 --no-judge
+.\.venv\Scripts\python run_benchmark.py --rescore runs/<lauf>
+.\.venv\Scripts\python run_benchmark.py --compare runs/<A> runs/<B> --level Prüfdimensionen
+```
 
 | Metrik | Ebene | Messung |
 |---|---|---|
-| Context Precision | Retrieval | Average Precision über die Top-k: Stehen relevante Chunks oben? Relevant = Belegseite oder Chunk mit zahlenhaltigem Pflichtinhalt |
-| Context Recall | Retrieval | Anteil der Belegseiten unter den Top-k. Zusatz: Anteil der Pflichtinhalte im Kontext (Fakten-Recall) |
-| Semantic Similarity | Gesamtprozess | Kosinus-Ähnlichkeit zwischen Antwort und Musterlösung mit `paraphrase-multilingual` |
-| LLM-as-a-Judge | Gesamtprozess | Claude Sonnet über die Claude Code CLI (`claude -p`), referenzgeleitet, Skala 1–4 für Korrektheit, Vollständigkeit, Belegtreue und Struktur |
-| Verhaltens-Check | Gesamtprozess | Gefordertes Verhalten (Antwort, Ablehnung, Rückfrage, Prämisse korrigieren, Teilantwort): Judge-Urteil, sonst Heuristik |
+| Context Precision | Retrieval | Average Precision über die Top-k: Stehen relevante Chunks oben? |
+| Context Recall | Retrieval | Anteil der Belegseiten unter den Top-k, zusätzlich Anteil der Pflichtinhalte im Kontext |
+| Semantic Similarity | Gesamtprozess | Kosinus-Ähnlichkeit zwischen Antwort und Musterlösung |
+| LLM-as-a-Judge | Gesamtprozess | Claude Sonnet, referenzgeleitet, Skala 1–4 für Korrektheit, Vollständigkeit, Belegtreue und Struktur |
+| Verhaltens-Check | Gesamtprozess | Gefordertes Verhalten gezeigt (Antwort, Ablehnung, Rückfrage, Prämisse korrigieren)? |
 | Antwortzeit | Gesamtprozess | Gesamt und getrennt nach Retrieval, Denkphase und Antwort |
 
-**Ohne Frontend:**
+**Ablage je Lauf** unter `runs/<datum>_<chunking>_<embedding>_k<k>/`:
+- `manifest.json`: komplette Konfiguration des Laufs
+- `dataset_snapshot.json`, `answers.jsonl`, `scores.jsonl`: Rohdaten
+- `kennzahlen_*.csv`, `report.xlsx`: Auswertung gesamt, je Schwierigkeit, Prüfdimension, Quellentyp, Tool und Frage
 
-```powershell
-.\.venv\Scripts\python run_benchmark.py --strategy fixed --embedding bge-m3 --note "…"
-```
-
-Weitere Optionen:
-- `--ids`: nur bestimmte Fragen
-- `--no-judge`: ohne Judge
-- `--rescore RUN_DIR`: Metriken und Judge auf gespeicherten Antworten neu rechnen
-- `--compare RUN_A RUN_B`: zwei Läufe vergleichen
-
-**Ablage:** Jeder Lauf bekommt einen Ordner `runs/<datum>_<chunking>_<embedding>_k<k>/` mit diesen Dateien:
-- `manifest.json`: die komplette Konfiguration, darunter Antwortmodell, Sampling und Hash des Systemprompts
-- `dataset_snapshot.json`
-- `answers.jsonl`: Antworten, Kontexte, Tool-Aufrufe, Zeiten und bei der API die Token-Nutzung
-- `scores.jsonl`
-- `report.xlsx`
-- `kennzahlen_*.csv`
-
-`runs/kennzahlen_alle_laeufe.csv` enthält eine Zeile je Lauf. Die CSV-Dateien nutzen Semikolon, Dezimalkomma und UTF-8 mit BOM,
-damit deutsches Excel sie direkt öffnet.
-
-**Phasen:**
-1. Generierung
-2. Metriken, nur mit `paraphrase-multilingual`
-3. Judge in der Cloud, ohne GPU
-
-Vor jeder Phase wird alles aus dem Speicher entladen, was nicht gebraucht wird.
-
-**Judge-Kosten:** Der Judge läuft über das Claude-Abo und zählt aufs Nutzungskontingent.
-Ein voller Lauf braucht etwa 200–300 Tsd. Tokens. Ist das Kontingent erschöpft, holt `--rescore` bzw. „Neu bewerten“ den Judge nach.
-Der Judge ist für alle Iterationen fest (Sonnet), damit die Läufe vergleichbar bleiben.
+Die CSV-Dateien nutzen Semikolon, Dezimalkomma und UTF-8 mit BOM, damit deutsches Excel sie direkt öffnet.

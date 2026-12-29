@@ -1,4 +1,4 @@
-"""Basic-Frontend für den VW-RAG-Chatbot (Gradio).
+"""Frontend des VW-RAG-Chatbots (Gradio).
 
 Start:  python app.py   ->  http://localhost:7860
 """
@@ -33,9 +33,6 @@ def render_sources(hits: list[dict]) -> str:
     return "\n".join(parts)
 
 
-EMBEDDING_LABELS = {"bge-m3": "bge-m3 (mehrsprachig)", "minilm": "all-MiniLM-L6-v2 (Baseline, englisch)"}
-
-
 def resolve(strategy: str, embedding: str) -> dict | None:
     return rag.collection_index().get((strategy, embedding))
 
@@ -43,9 +40,8 @@ def resolve(strategy: str, embedding: str) -> dict | None:
 def selection_info(strategy: str, embedding: str) -> str:
     c = resolve(strategy, embedding)
     if c is None:
-        flags = (" --headers" if config.CHUNK_HEADERS else "") + (" --context data/kontexte.jsonl" if config.CHUNK_CONTEXT else "")
         return (f"⚠️ Für **{config.STRATEGIES[strategy]}** + **{embedding}** gibt es noch keine Collection.  \n"
-                f"Bauen mit: `python ingest.py --strategy {strategy} --embedding {embedding}{flags}`")
+                f"Bauen mit: `python ingest.py --strategy {strategy} --embedding {embedding}`")
     return f"✅ Collection `{c['name']}` · {c['count']:,} Chunks".replace(",", ".")
 
 
@@ -72,7 +68,8 @@ def respond(message: str, history: list, strategy: str, embedding: str, k: int):
                 tool_calls.append(val)
                 continue
             if kind == "hits":
-                tools_info = (" · Tools: " + ", ".join(dict.fromkeys(c["tool"] for c in tool_calls))) if tool_calls else ""
+                used = dict.fromkeys(c["tool"] for c in tool_calls if c["ergebnis"])
+                tools_info = f" · Tools: {', '.join(used)}" if used else ""
                 sources_md = (f"<p><small>Chunking: <b>{config.STRATEGIES[strategy]}</b> · "
                               f"Embedding: <b>{embedding}</b> · k = {int(k)}{tools_info}</small></p>"
                               + render_sources(val))
@@ -87,6 +84,9 @@ def respond(message: str, history: list, strategy: str, embedding: str, k: int):
             answer += val
             history[-1]["content"] = answer.lstrip()
             yield history, sources_md, ""
+        if not answer.strip():
+            history[-1]["content"] = "⚠️ Das Modell hat keine Antwort geliefert. Bitte erneut versuchen."
+            yield history, sources_md, ""
     except Exception as e:  # z. B. Ollama läuft nicht
         history[-1]["content"] = f"⚠️ Fehler (läuft Ollama?): {e}"
         yield history, sources_md, ""
@@ -95,12 +95,12 @@ def respond(message: str, history: list, strategy: str, embedding: str, k: int):
 def build_ui() -> gr.Blocks:
     with gr.Blocks(title="VW RAG-Chatbot") as demo:
         gr.Markdown("## Volkswagen AG – RAG-Chatbot\n"
-                    f"Antworten ausschließlich auf Basis von Geschäftsberichten, Zwischenberichten, "
+                    "Antworten ausschließlich auf Basis von Geschäftsberichten, Zwischenberichten, "
                     f"Ad-hoc-Mitteilungen und Pressemitteilungen 2021–2026 · LLM: `{config.llm_name()}`")
         with gr.Tab("Chat"):
             with gr.Row():
                 with gr.Column(scale=3):
-                    chatbot = gr.Chatbot(height=520, label="Chat")  # Gradio 6: Messages-Format ist Standard
+                    chatbot = gr.Chatbot(height=520, label="Chat")
                     with gr.Row():
                         msg = gr.Textbox(placeholder="Frage zur Volkswagen AG …", show_label=False, scale=5)
                         send = gr.Button("Senden", variant="primary", scale=1)
@@ -110,7 +110,7 @@ def build_ui() -> gr.Blocks:
                     with gr.Group():
                         strategy = gr.Radio([(label, key) for key, label in config.STRATEGIES.items()],
                                             value=config.DEFAULT_STRATEGY, label="Chunking-Strategie")
-                        embedding = gr.Radio([(EMBEDDING_LABELS[e], e) for e in config.EMBEDDINGS],
+                        embedding = gr.Radio([(label, key) for key, label in config.EMBEDDINGS.items()],
                                              value=config.DEFAULT_EMBEDDING, label="Embedding-Modell")
                         k = gr.Slider(1, 20, value=config.N_RESULTS, step=1, label="Anzahl Treffer (k)")
                         info = gr.Markdown()
@@ -124,7 +124,7 @@ def build_ui() -> gr.Blocks:
             demo.load(selection_info, [strategy, embedding], info)   # neu gebaute Collections ohne Neustart
             clear.click(lambda: ([], "<i>Noch keine Quellen.</i>"), None, [chatbot, sources])
         with gr.Tab("Benchmark (Admin)"):
-            benchmark_ui.build_tab(EMBEDDING_LABELS)
+            benchmark_ui.build_tab()
     return demo
 
 
